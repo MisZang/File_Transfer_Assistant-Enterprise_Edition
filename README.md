@@ -56,13 +56,45 @@ npm start
 
 ### 生产部署
 
+#### 方法一：一键自动部署（推荐）
+
 ```bash
-# 使用一键部署脚本
+# 直接从GitHub下载并部署（推荐）
+curl -fsSL https://raw.githubusercontent.com/MisZang/Simple-File-Transfer-Assistant/main/auto-deploy.sh | sudo bash
+
+# 或者使用wget
+wget -qO- https://raw.githubusercontent.com/MisZang/Simple-File-Transfer-Assistant/main/auto-deploy.sh | sudo bash
+```
+
+#### 方法二：手动下载部署
+
+```bash
+# 克隆项目
+git clone https://github.com/MisZang/Simple-File-Transfer-Assistant.git
+cd Simple-File-Transfer-Assistant
+
+# 执行部署脚本
+sudo chmod +x deploy-nat.sh
+sudo ./deploy-nat.sh
+```
+
+#### 方法三：传统部署
+
+```bash
+# 使用传统部署脚本
 chmod +x deploy.sh
 ./deploy.sh
 ```
 
-详细部署说明请参考 [部署文档](docs/DEPLOYMENT.md)
+**部署特性：**
+- ✅ 自动从GitHub下载最新代码
+- ✅ 自动安装所有依赖环境
+- ✅ 自动配置Nginx和PM2
+- ✅ 自动配置防火墙规则
+- ✅ 支持NAT环境优化
+- ✅ 一键启动服务
+
+详细部署说明请参考 [部署文档](DEPLOYMENT.md) 和 [NAT部署文档](NAT-DEPLOYMENT.md)
 
 ## 核心模块说明
 

@@ -145,7 +145,7 @@ git commit -m "Initial commit: 文件传输助手项目
 ### 步骤5: 添加远程仓库
 ```bash
 # 替换为您的GitHub仓库地址
-git remote add origin https://github.com/您的用户名/file-transfer-assistant.git
+git remote add origin https://github.com/MisZang/Simple-File-Transfer-Assistant.git
 
 # 验证远程仓库
 git remote -v
@@ -163,36 +163,46 @@ git push -u origin main
 上传后的GitHub仓库将包含以下结构：
 
 ```
-file-transfer-assistant/
-├── README.md                 # 项目说明文档
-├── PROJECT_STRUCTURE.md      # 项目结构文档
-├── DEPLOYMENT.md            # 部署指南
-├── NAT-DEPLOYMENT.md        # NAT环境部署指南
-├── GITHUB_UPLOAD_GUIDE.md   # GitHub上传指南
-├── package.json             # 项目依赖配置
-├── server.js               # 服务器入口文件
-├── deploy.sh               # 一键部署脚本
-├── deploy-nat.sh           # NAT环境部署脚本
-├── quick-deploy.sh         # 快速部署脚本
-├── config/                 # 配置文件目录
-│   └── config.js
-├── routes/                 # 路由文件目录
+Simple-File-Transfer-Assistant/
+├── README.md                    # 项目说明文档
+├── package.json                 # Node.js项目配置
+├── server.js                    # 主服务器文件
+├── LICENSE                      # 开源许可证
+├── .gitignore                   # Git忽略文件配置
+├── PROJECT_STRUCTURE.md         # 项目结构说明
+├── DEPLOYMENT.md                # 部署文档
+├── NAT-DEPLOYMENT.md            # NAT环境部署文档
+├── QUICK_DEPLOY.md              # 一键部署指南
+├── GITHUB_UPLOAD_GUIDE.md       # GitHub上传指南
+├── BUGREADME.md                 # Bug修复记录
+├── deploy.sh                    # 传统部署脚本
+├── deploy-nat.sh                # NAT环境部署脚本（支持自动下载）
+├── auto-deploy.sh               # 一键自动部署脚本
+├── quick-deploy.sh              # 快速部署脚本
+├── config/
+│   └── config.js                # 应用配置文件
+├── public/                      # 前端静态文件
+│   ├── index.html
+│   ├── css/
+│   │   └── style.css
+│   ├── js/
+│   │   └── app.js
+│   └── assets/
+│       └── icons/
+├── routes/                      # 后端路由
 │   ├── upload.js
 │   ├── download.js
 │   ├── files.js
 │   └── text.js
-├── public/                 # 前端静态文件
-│   ├── index.html
-│   ├── css/
-│   └── js/
-├── middleware/             # 中间件
-│   └── fileCleanup.js
-├── utils/                  # 工具函数
-│   └── logger.js
-├── api-docs/              # API文档
-│   └── README.md
-└── uploads/               # 上传目录（空目录）
-    └── .gitkeep
+├── middleware/
+│   └── fileCleanup.js           # 文件清理中间件
+├── utils/
+│   └── logger.js                # 日志工具
+├── api-docs/
+│   └── README.md                # API文档
+├── uploads/                     # 上传文件目录（仅包含.gitkeep）
+│   └── .gitkeep
+└── docs/                        # 其他文档
 ```
 
 ## 🔄 后续更新流程

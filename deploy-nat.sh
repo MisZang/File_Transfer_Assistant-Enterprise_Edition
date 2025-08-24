@@ -38,6 +38,11 @@ EXTERNAL_IP="192.238.232.38"
 APP_PORT="3000"
 NGINX_PORT="80"
 
+# 项目配置
+GITHUB_REPO="https://github.com/MisZang/Simple-File-Transfer-Assistant.git"
+PROJECT_NAME="Simple-File-Transfer-Assistant"
+TEMP_DIR="/tmp/file-transfer-assistant-deploy"
+
 # 检查是否为root用户
 check_root() {
     if [[ $EUID -ne 0 ]]; then
@@ -85,6 +90,43 @@ install_dependencies() {
                    build-essential apt-transport-https ca-certificates \
                    gnupg lsb-release ufw net-tools
     log_success "基础依赖安装完成"
+}
+
+# 下载项目文件
+download_project() {
+    log_info "从GitHub下载项目文件..."
+    
+    # 清理临时目录
+    if [[ -d "$TEMP_DIR" ]]; then
+        rm -rf "$TEMP_DIR"
+    fi
+    
+    # 创建临时目录
+    mkdir -p "$TEMP_DIR"
+    cd "$TEMP_DIR"
+    
+    # 克隆项目
+    log_info "正在克隆项目: $GITHUB_REPO"
+    if git clone "$GITHUB_REPO" "$PROJECT_NAME"; then
+        log_success "项目下载成功"
+    else
+        log_error "项目下载失败，请检查网络连接和仓库地址"
+        exit 1
+    fi
+    
+    # 验证关键文件
+    PROJECT_PATH="$TEMP_DIR/$PROJECT_NAME"
+    if [[ ! -f "$PROJECT_PATH/package.json" ]]; then
+        log_error "下载的项目缺少package.json文件"
+        exit 1
+    fi
+    
+    if [[ ! -f "$PROJECT_PATH/server.js" ]]; then
+        log_error "下载的项目缺少server.js文件"
+        exit 1
+    fi
+    
+    log_success "项目文件验证通过"
 }
 
 # 安装Node.js
@@ -215,14 +257,17 @@ setup_app_environment() {
     
     mkdir -p "$APP_DIR"
     
-    # 复制应用文件
-    SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+    # 复制下载的应用文件
+    PROJECT_PATH="$TEMP_DIR/$PROJECT_NAME"
     
-    if [[ -f "$SCRIPT_DIR/package.json" ]]; then
-        log_info "从脚本目录复制应用文件..."
-        cp -r "$SCRIPT_DIR"/* "$APP_DIR/"
+    if [[ -d "$PROJECT_PATH" ]]; then
+        log_info "从下载目录复制应用文件..."
+        cp -r "$PROJECT_PATH"/* "$APP_DIR/"
+        
+        # 复制隐藏文件（如.gitignore等）
+        cp -r "$PROJECT_PATH"/.[^.]* "$APP_DIR/" 2>/dev/null || true
     else
-        log_error "未找到应用文件，请确保脚本在项目根目录运行"
+        log_error "未找到下载的项目文件，请检查下载步骤"
         exit 1
     fi
     
@@ -236,6 +281,10 @@ setup_app_environment() {
     chmod -R 755 "$APP_DIR"
     chmod -R 777 "$APP_DIR/uploads"
     chmod -R 755 "$APP_DIR/logs"
+    
+    # 清理临时目录
+    log_info "清理临时文件..."
+    rm -rf "$TEMP_DIR"
     
     log_success "应用环境设置完成"
 }
@@ -557,6 +606,9 @@ main() {
     # 系统准备
     update_system
     install_dependencies
+    
+    # 下载项目
+    download_project
     
     # 安装运行环境
     install_nodejs
