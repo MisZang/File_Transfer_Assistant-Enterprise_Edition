@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>文件传输助手 - File Transfer Assistant</title>
+    <meta name="description" content="简单便捷的文件传输工具，支持手机和电脑之间的文件互传">
+    <link rel="stylesheet" href="css/style.css?v=4">
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📁</text></svg>">
+</head>
+<body>
+    <!-- 主容器 -->
+    <div class="container">
+        <!-- 头部 -->
+        <header class="header">
+            <div class="header-content">
+                <h1 class="title">
+                    <span class="icon">📁</span>
+                    文件传输助手
+                </h1>
+                <p class="subtitle">简单便捷的文件传输工具</p>
+            </div>
+        </header>
+
+        <!-- 主要内容区域 -->
+        <main class="main-content">
+            <!-- 传输选项卡 -->
+            <div class="transfer-tabs">
+                <button class="tab-btn active" id="fileTabBtn" data-tab="file">📁 文件传输</button>
+                <button class="tab-btn" id="textTabBtn" data-tab="text">📝 文字传输</button>
+            </div>
+
+            <!-- 文件上传区域 -->
+            <section class="upload-section" id="fileUploadSection">
+                <div class="upload-container">
+                    <!-- 拖拽上传区域 -->
+                    <div class="drop-zone" id="dropZone">
+                        <div class="drop-zone-content">
+                            <div class="upload-icon">📤</div>
+                            <h3 class="drop-zone-title">拖拽文件到此处</h3>
+                            <p class="drop-zone-subtitle">或点击选择文件</p>
+                            <button class="select-file-btn" id="selectFileBtn">选择文件</button>
+                        </div>
+                        <input type="file" id="fileInput" multiple hidden>
+                    </div>
+
+                    <!-- 上传进度 -->
+                    <div class="upload-progress" id="uploadProgress" style="display: none;">
+                        <div class="progress-bar">
+                            <div class="progress-fill" id="progressFill"></div>
+                        </div>
+                        <div class="progress-text" id="progressText">上传中... 0%</div>
+                    </div>
+
+                    <!-- 上传状态消息 -->
+                    <div class="upload-message" id="uploadMessage" style="display: none;"></div>
+                </div>
+            </section>
+
+            <!-- 文字传输区域 -->
+            <section class="text-section" id="textTransferSection" style="display: none;">
+                <div class="text-container">
+                    <div class="text-form">
+                        <div class="form-group">
+                            <label for="textTitle" class="form-label">标题</label>
+                            <input type="text" id="textTitle" class="text-input" placeholder="输入文字标题（可选）" maxlength="100">
+                        </div>
+                        <div class="form-group">
+                            <label for="textContent" class="form-label">内容</label>
+                            <textarea id="textContent" class="text-textarea" placeholder="输入要传输的文字内容..." rows="8" maxlength="10000"></textarea>
+                            <div class="char-count">
+                                <span id="charCount">0</span>/10000
+                            </div>
+                        </div>
+                        <div class="text-actions">
+                            <button class="send-text-btn" id="sendTextBtn">
+                                <span class="btn-icon">📤</span>
+                                <span class="btn-text">发送文字</span>
+                            </button>
+                            <button class="clear-history-btn" id="clearHistoryBtn" title="清空历史">
+                                <span class="btn-icon">🗑️</span>
+                            </button>
+                        </div>
+                    </div>
+                    
+                    <!-- 文字传输状态 -->
+                    <div class="text-status" id="textStatus" style="display: none;"></div>
+                    
+                    <!-- 消息历史区域 -->
+                    <div class="text-messages" id="textMessages">
+                        <div class="messages-header">
+                            <h3 class="messages-title">发送历史</h3>
+                            <button class="refresh-text-btn" id="refreshTextBtn">
+                                <span class="btn-icon">🔄</span>
+                                <span class="btn-text">刷新</span>
+                            </button>
+                        </div>
+                        <div class="messages-container" id="messagesContainer">
+                            <div class="messages-empty" id="messagesEmpty">
+                                <div class="empty-icon">💬</div>
+                                <p class="empty-text">暂无消息</p>
+                                <p class="empty-subtitle">发送的文字将在此显示</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 文件列表区域 -->
+            <section class="files-section">
+                <div class="files-header">
+                    <h2 class="files-title">文件列表</h2>
+                    <div class="files-actions">
+                        <button class="refresh-btn" id="refreshBtn" title="刷新列表">
+                            <span class="btn-icon">🔄</span>
+                            <span class="btn-text">刷新</span>
+                        </button>
+                        <button class="view-all-btn" id="viewAllBtn">
+                            <span class="btn-icon">📋</span>
+                            <span class="btn-text">查看所有文件</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 文件列表容器 -->
+                <div class="files-container" id="filesContainer">
+                    <div class="files-empty" id="filesEmpty">
+                        <div class="empty-icon">📂</div>
+                        <p class="empty-text">暂无文件</p>
+                        <p class="empty-subtitle">上传文件后将在此显示</p>
+                    </div>
+                </div>
+
+                <!-- 文件列表 -->
+                <div class="files-list" id="filesList" style="display: none;"></div>
+            </section>
+        </main>
+
+        <!-- 底部信息 -->
+        <footer class="footer">
+            <div class="footer-content">
+                <p class="footer-text">
+                    <span class="warning-icon">⚠️</span>
+                    文件将在24小时后自动删除，请及时下载保存
+                </p>
+                <div class="footer-links">
+                    <span class="footer-link" id="aboutBtn">关于</span>
+                    <span class="footer-divider">|</span>
+                    <span class="footer-link" id="helpBtn">帮助</span>
+                </div>
+            </div>
+        </footer>
+    </div>
+
+    <!-- 模态框 -->
+    <div class="modal" id="modal" style="display: none;">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3 class="modal-title" id="modalTitle">标题</h3>
+                <button class="modal-close" id="modalClose">×</button>
+            </div>
+            <div class="modal-body" id="modalBody">
+                内容
+            </div>
+        </div>
+    </div>
+
+
+
+    <!-- Toast 通知 -->
+    <div class="toast" id="toast" style="display: none;">
+        <div class="toast-content">
+            <span class="toast-icon" id="toastIcon">ℹ️</span>
+            <span class="toast-message" id="toastMessage">消息</span>
+        </div>
+    </div>
+
+    <script src="js/app.js?v=4"></script>
+</body>
+</html>
