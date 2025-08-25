@@ -42,7 +42,7 @@
 
 ```bash
 # 克隆项目
-git clone https://github.com/your-username/file-transfer-assistant.git
+git clone https://github.com/MisZang/file-transfer-assistant.git
 cd file-transfer-assistant
 
 # 安装依赖
@@ -68,7 +68,7 @@ npm start
 
 ```bash
 # 下载并执行自动部署脚本
-curl -fsSL https://raw.githubusercontent.com/your-username/file-transfer-assistant/main/auto-deploy.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/MisZang/file-transfer-assistant/main/auto-deploy.sh | sudo bash
 ```
 
 #### 方法二：手动部署
@@ -287,22 +287,5 @@ sudo tail -f /var/log/nginx/error.log
 ## 📄 许可证
 
 本项目采用 MIT 许可证。详情请参阅 [LICENSE](LICENSE) 文件。
-
-## 🙏 致谢
-
-感谢以下开源项目：
-
-- [Express.js](https://expressjs.com/) - Web 应用框架
-- [Multer](https://github.com/expressjs/multer) - 文件上传中间件
-- [PM2](https://pm2.keymetrics.io/) - 进程管理器
-- [Node.js](https://nodejs.org/) - JavaScript 运行时
-
-## 📞 联系我们
-
-- **项目主页**: https://github.com/your-username/file-transfer-assistant
-- **问题反馈**: https://github.com/your-username/file-transfer-assistant/issues
-- **邮箱**: your-email@example.com
-
----
 
 **注意**: 本应用仅供学习和个人使用，请勿用于商业用途。使用时请遵守相关法律法规。
