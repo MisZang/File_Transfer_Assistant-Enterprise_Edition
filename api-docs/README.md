@@ -2,15 +2,17 @@
 
 ## 概述
 
-文件传输助手提供了一套完整的RESTful API，支持文件上传、下载、列表查看、删除等功能。所有API都遵循REST规范，使用JSON格式进行数据交换。
+文件传输助手提供了一套完整的RESTful API，支持文件上传、下载、列表查看、删除、文本传输等功能。所有API都遵循REST规范，使用JSON格式进行数据交换。
 
 ## 基础信息
 
-- **Base URL**: `http://your-domain.com/api` 或 `http://localhost:3000/api`
+- **Base URL**: `https://your-domain.com/api` 或 `http://localhost:3000/api`
 - **API版本**: v1
 - **数据格式**: JSON
 - **字符编码**: UTF-8
 - **时间格式**: ISO 8601 (YYYY-MM-DDTHH:mm:ss.sssZ)
+- **文件保留时间**: 24小时自动清理
+- **文本保留时间**: 8小时自动清理
 
 ## 通用响应格式
 
@@ -1012,6 +1014,138 @@ function validateFile(file) {
   }
   
   return true;
+}
+```
+
+## 文本传输 API
+
+### 1. 发送文本内容
+
+发送文本内容，支持自动去重和8小时自动清理。
+
+**请求**
+```
+POST /api/text
+Content-Type: application/json
+```
+
+**请求参数**
+| 参数名 | 类型 | 必填 | 描述 |
+|--------|------|------|------|
+| `title` | string | 否 | 文本标题（默认为"未命名文字"） |
+| `content` | string | 是 | 文本内容（最大10000字符） |
+| `type` | string | 否 | 文本类型标识 |
+
+**请求示例**
+```json
+{
+  "title": "会议纪要",
+  "content": "今天的会议讨论了项目进度...",
+  "type": "meeting"
+}
+```
+
+**响应（新内容）**
+```json
+{
+  "success": true,
+  "data": {
+    "id": "msg_1704110400000_abc123",
+    "title": "会议纪要",
+    "content": "今天的会议讨论了项目进度...",
+    "filename": "1704110400000_abc123_会议纪要.txt",
+    "shareUrl": "/api/download/1704110400000_abc123_会议纪要.txt",
+    "timestamp": 1704110400000,
+    "uploadTime": 1704110400000,
+    "contentHash": "a1b2c3d4e5f6...",
+    "size": 256,
+    "isDuplicate": false
+  },
+  "message": "文字发送成功",
+  "timestamp": "2024-01-01T12:00:00.000Z"
+}
+```
+
+**响应（重复内容）**
+```json
+{
+  "success": true,
+  "data": {
+    "id": "msg_1704110400000_def456",
+    "title": "会议纪要",
+    "content": "今天的会议讨论了项目进度...",
+    "filename": null,
+    "shareUrl": null,
+    "timestamp": 1704110400000,
+    "uploadTime": 1704110400000,
+    "contentHash": "a1b2c3d4e5f6...",
+    "size": 256,
+    "isDuplicate": true
+  },
+  "message": "检测到重复内容，已记录但未生成新文件",
+  "timestamp": "2024-01-01T12:00:00.000Z"
+}
+```
+
+### 2. 获取文本历史记录
+
+获取最近的文本传输历史记录。
+
+**请求**
+```
+GET /api/text/history?limit=50
+```
+
+**查询参数**
+| 参数名 | 类型 | 必填 | 描述 |
+|--------|------|------|------|
+| `limit` | number | 否 | 返回记录数量（默认50，最大100） |
+
+**响应**
+```json
+{
+  "success": true,
+  "data": {
+    "messages": [
+      {
+        "id": "msg_1704110400000_abc123",
+        "title": "会议纪要",
+        "content": "今天的会议讨论了项目进度...",
+        "filename": "1704110400000_abc123_会议纪要.txt",
+        "shareUrl": "/api/download/1704110400000_abc123_会议纪要.txt",
+        "timestamp": 1704110400000,
+        "uploadTime": 1704110400000,
+        "contentHash": "a1b2c3d4e5f6...",
+        "size": 256,
+        "isDuplicate": false
+      }
+    ],
+    "total": 1
+  },
+  "message": "获取历史记录成功",
+  "timestamp": "2024-01-01T12:00:00.000Z"
+}
+```
+
+### 3. 清空文本历史记录
+
+清空所有文本传输历史记录。
+
+**请求**
+```
+DELETE /api/text/history
+```
+
+**响应**
+```json
+{
+  "success": true,
+  "data": {
+    "cleared": true,
+    "clearedAt": "2024-01-01T12:00:00.000Z"
+  },
+  "message": "历史记录已清空",
+  "timestamp": "2024-01-01T12:00:00.000Z"
 }
 ```
 

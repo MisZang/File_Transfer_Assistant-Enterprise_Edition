@@ -199,12 +199,25 @@ class FileTransferApp {
         window.addEventListener('unhandledrejection', (e) => {
             if (e.reason && e.reason.message && 
                 (e.reason.message.includes('Extension') || 
+                 e.reason.message.includes('extension') ||
                  e.reason.message.includes('connection') ||
-                 e.reason.message.includes('runtime'))) {
+                 e.reason.message.includes('runtime') ||
+                 e.reason.message.includes('listener indicated an asynchronous response') ||
+                 e.reason.message.includes('message channel closed'))) {
                 e.preventDefault();
                 return false;
             }
         });
+        
+        // 抑制Chrome扩展相关的异步监听器错误
+        window.addEventListener('error', (e) => {
+            if (e.error && e.error.message && 
+                (e.error.message.includes('listener indicated an asynchronous response') ||
+                 e.error.message.includes('message channel closed'))) {
+                e.preventDefault();
+                return false;
+            }
+        }, true);
     }
 
     /**

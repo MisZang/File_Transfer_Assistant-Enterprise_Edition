@@ -1,183 +1,308 @@
-# 文件传输助手 - File Transfer Assistant
+# 文件传输助手 (File Transfer Assistant)
 
-一个类似微信文件传输助手的网页应用，支持手机和电脑之间的便捷文件互传，无需用户登录认证，文件24小时自动清理，这是一个方便本地文件传输的工具，部署在企业服务器上用于方便员工上传与下载文件。
+一个简单、安全、易用的文件传输Web应用，支持文件上传、下载、文本分享和自动清理功能。
 
-## 项目特性
+## ✨ 核心特性
 
-- 🚀 **无需登录**: 直接上传下载，简单便捷
-- ⏰ **自动清理**: 文件24小时后自动删除，保护隐私
-- 📱 **响应式设计**: 完美适配移动端和桌面端
-- 🎨 **苹果风格**: 简约美观的用户界面
-- 🔄 **实时同步**: 支持查看所有已上传文件
-- ⚡ **一键部署**: 适配Ubuntu 24.04 LTS云服务器
+### 📁 文件传输
+- **多文件上传**: 支持拖拽上传和批量选择
+- **安全下载**: 支持断点续传和流式下载
+- **文件管理**: 文件列表查看、搜索、批量删除
+- **自动清理**: 文件24小时后自动删除，节省存储空间
 
-## 技术栈
+### 📝 文本分享
+- **快速分享**: 支持文本内容的快速分享和传输
+- **智能去重**: 自动检测重复内容，避免冗余存储
+- **历史记录**: 保存文本传输历史，支持快速查找
+- **自动清理**: 文本内容8小时后自动清理
 
-### 前端
-- HTML5 - 语义化标记
-- CSS3 - 响应式布局和苹果风格设计
-- JavaScript (ES6+) - 原生JS实现交互逻辑
+### 🔒 安全防护
+- **文件类型检查**: 支持白名单文件类型验证
+- **大小限制**: 可配置的文件大小限制（默认100MB）
+- **速率限制**: 防止恶意请求和资源滥用
+- **HTTPS支持**: 支持SSL/TLS加密传输
 
-### 后端
-- Node.js - 服务器运行环境
-- Express.js - Web应用框架
-- Multer - 文件上传处理
-- Node-cron - 定时任务调度
+### 🎨 用户体验
+- **响应式设计**: 完美支持桌面和移动设备
+- **现代UI**: 简洁美观的用户界面
+- **实时反馈**: 上传进度显示和状态提示
+- **无需注册**: 开箱即用，无需用户注册
 
-### 部署环境
-- Ubuntu 24.04 LTS
-- PM2 - 进程管理
-- Nginx - 反向代理 (可选)
+## 🚀 快速开始
 
-## 环境依赖
+### 环境要求
 
-- Node.js >= 18.0.0
-- npm >= 8.0.0
-- Ubuntu 24.04 LTS (推荐)
-
-## 快速启动
+- **Node.js**: 18.0.0 或更高版本
+- **NPM**: 8.0.0 或更高版本
+- **操作系统**: Windows, macOS, Linux
+- **内存**: 至少 512MB RAM
+- **存储**: 至少 1GB 可用空间
 
 ### 本地开发
 
 ```bash
 # 克隆项目
-git clone <repository-url>
+git clone https://github.com/your-username/file-transfer-assistant.git
 cd file-transfer-assistant
 
 # 安装依赖
 npm install
 
-# 启动开发服务器
-npm start
+# 复制环境配置文件
+cp .env.example .env
 
-# 访问应用
-# 浏览器打开 http://localhost:3000
+# 启动开发服务器
+npm run dev
+
+# 或者启动生产服务器
+npm start
 ```
+
+访问 `http://localhost:3000` 即可使用应用。
 
 ### 生产部署
 
-#### 方法一：一键自动部署（推荐）
+#### 方法一：一键部署脚本（推荐）
+
+适用于 Ubuntu/Debian 服务器：
 
 ```bash
-# 直接从GitHub下载并部署（推荐）
-curl -fsSL https://raw.githubusercontent.com/MisZang/Simple-File-Transfer-Assistant/main/auto-deploy.sh | sudo bash
-
-# 或者使用wget
-wget -qO- https://raw.githubusercontent.com/MisZang/Simple-File-Transfer-Assistant/main/auto-deploy.sh | sudo bash
+# 下载并执行自动部署脚本
+curl -fsSL https://raw.githubusercontent.com/your-username/file-transfer-assistant/main/auto-deploy.sh | sudo bash
 ```
 
-#### 方法二：手动下载部署
+#### 方法二：手动部署
 
 ```bash
-# 克隆项目
-git clone https://github.com/MisZang/Simple-File-Transfer-Assistant.git
-cd Simple-File-Transfer-Assistant
+# 1. 安装 Node.js 和 PM2
+curl -fsSL https://deb.nodesource.com/setup_18.x | sudo -E bash -
+sudo apt-get install -y nodejs
+sudo npm install -g pm2
 
-# 执行部署脚本
-sudo chmod +x deploy-nat.sh
-sudo ./deploy-nat.sh
+# 2. 克隆项目
+git clone https://github.com/your-username/file-transfer-assistant.git
+cd file-transfer-assistant
+
+# 3. 安装依赖
+npm install --production
+
+# 4. 配置环境变量
+cp .env.example .env
+# 编辑 .env 文件设置生产环境配置
+
+# 5. 启动应用
+pm2 start server.js --name "file-transfer-assistant"
+
+# 6. 设置开机自启
+pm2 startup
+pm2 save
 ```
 
-#### 方法三：传统部署
+## 📖 使用说明
+
+### 文件上传
+
+1. 打开应用主页
+2. 点击上传区域或拖拽文件到上传区域
+3. 选择要上传的文件（支持多选）
+4. 等待上传完成，获取下载链接
+
+### 文件下载
+
+1. 通过文件列表查看已上传的文件
+2. 点击文件名或下载按钮
+3. 文件将自动开始下载
+
+### 文本分享
+
+1. 切换到"文本传输"标签页
+2. 输入标题和文本内容
+3. 点击"发送"按钮
+4. 获取分享链接或查看历史记录
+
+### 文件管理
+
+- **查看文件**: 在文件列表中查看所有已上传的文件
+- **搜索文件**: 使用搜索框快速查找文件
+- **删除文件**: 单击删除按钮或批量选择删除
+- **文件信息**: 查看文件大小、上传时间、剩余时间等信息
+
+## ⚙️ 配置说明
+
+### 环境变量
+
+在 `.env` 文件中配置以下环境变量：
+
+```env
+# 服务器配置
+PORT=3000
+NODE_ENV=production
+
+# 存储配置
+UPLOAD_DIR=./uploads
+MAX_FILE_SIZE=104857600  # 100MB
+FILE_RETENTION_TIME=86400000  # 24小时
+
+# 安全配置
+ENABLE_RATE_LIMIT=true
+RATE_LIMIT_WINDOW=900000  # 15分钟
+RATE_LIMIT_MAX=100  # 最大请求数
+
+# HTTPS配置（可选）
+HTTPS_ENABLED=false
+SSL_CERT_PATH=./ssl/cert.pem
+SSL_KEY_PATH=./ssl/key.pem
+```
+
+### 支持的文件类型
+
+默认支持以下文件类型：
+
+- **图片**: JPG, PNG, GIF, BMP, WEBP, SVG
+- **文档**: PDF, DOC, DOCX, XLS, XLSX, PPT, PPTX, TXT
+- **压缩包**: ZIP, RAR, 7Z, TAR, GZ
+- **音视频**: MP3, MP4, AVI, MOV, WAV
+- **代码**: JS, HTML, CSS, JSON, XML, MD
+
+可在 `config/config.js` 中修改允许的文件类型。
+
+## 🛠️ 管理命令
+
+### PM2 进程管理
 
 ```bash
-# 使用传统部署脚本
-chmod +x deploy.sh
-./deploy.sh
+# 查看应用状态
+pm2 status
+
+# 查看应用日志
+pm2 logs file-transfer-assistant
+
+# 重启应用
+pm2 restart file-transfer-assistant
+
+# 停止应用
+pm2 stop file-transfer-assistant
+
+# 删除应用
+pm2 delete file-transfer-assistant
 ```
 
-**部署特性：**
-- ✅ 自动从GitHub下载最新代码
-- ✅ 自动安装所有依赖环境
-- ✅ 自动配置Nginx和PM2
-- ✅ 自动配置防火墙规则
-- ✅ 支持NAT环境优化
-- ✅ 一键启动服务
+### NPM 脚本
 
-详细部署说明请参考 [部署文档](DEPLOYMENT.md) 和 [NAT部署文档](NAT-DEPLOYMENT.md)
+```bash
+# 开发模式（自动重启）
+npm run dev
 
-## 核心模块说明
+# 生产模式
+npm start
 
-### 1. 文件上传模块
-- 支持拖拽上传和点击选择
-- 实时上传进度显示
-- 文件类型和大小限制
-- 上传成功后自动刷新文件列表
+# PM2 管理
+npm run pm2:start    # 启动
+npm run pm2:stop     # 停止
+npm run pm2:restart  # 重启
+npm run pm2:delete   # 删除
+```
 
-### 2. 文件管理模块
-- 查看所有已上传文件
-- 文件信息展示（名称、大小、上传时间）
-- 一键下载功能
-- 24小时自动清理机制
+## 📊 系统监控
 
-### 3. 响应式界面模块
-- 移动端优化的触摸交互
-- 桌面端的拖拽体验
-- 苹果风格的视觉设计
-- 暗色模式支持
+### 健康检查
 
-### 4. 后端API模块
-- RESTful API设计
-- 文件上传接口
-- 文件下载接口
-- 文件列表接口
-- 错误处理和日志记录
+访问 `/api/health` 端点检查系统状态：
 
-## API接口
+```bash
+curl http://localhost:3000/api/health
+```
 
-详细API文档请参考 [API文档](api-docs/README.md)
+### 文件统计
 
-### 主要接口
+访问 `/api/files/stats` 获取文件统计信息：
+
+```bash
+curl http://localhost:3000/api/files/stats
+```
+
+## 🔧 故障排除
+
+### 常见问题
+
+**Q: 文件上传失败**
+- 检查文件大小是否超出限制
+- 确认文件类型是否被支持
+- 查看服务器磁盘空间是否充足
+
+**Q: 无法访问应用**
+- 检查端口是否被占用
+- 确认防火墙设置
+- 查看应用日志排查错误
+
+**Q: HTTPS 证书问题**
+- 确认证书文件路径正确
+- 检查证书是否过期
+- 验证证书格式是否正确
+
+### 日志查看
+
+```bash
+# 查看应用日志
+pm2 logs file-transfer-assistant
+
+# 查看系统日志
+sudo journalctl -u file-transfer-assistant
+
+# 查看 Nginx 日志（如果使用）
+sudo tail -f /var/log/nginx/access.log
+sudo tail -f /var/log/nginx/error.log
+```
+
+## 📚 API 文档
+
+详细的 API 文档请参考 [API 文档](./api-docs/README.md)。
+
+主要 API 端点：
 
 - `POST /api/upload` - 文件上传
 - `GET /api/files` - 获取文件列表
 - `GET /api/download/:filename` - 文件下载
 - `DELETE /api/files/:filename` - 删除文件
+- `POST /api/text` - 文本传输
+- `GET /api/text/history` - 文本历史
 
-## 项目结构
+## 🤝 贡献指南
 
-详细项目结构请参考 [PROJECT_STRUCTURE.md](PROJECT_STRUCTURE.md)
-
-## 更新日志
-
-### 2025-08-25 - 项目初始化
-- **修改范围**: 整个项目
-- **变更内容**: 
-  - 创建项目基础结构
-  - 初始化项目文档 (PROJECT_STRUCTURE.md, README.md)
-  - 定义技术栈和开发规范
-- **变更原因**: 项目启动，建立开发基础
-
-## 常见问题
-
-### Q: 文件上传失败怎么办？
-A: 请检查文件大小是否超过限制的100MB，网络连接是否正常。
-
-### Q: 为什么文件会自动删除？
-A: 为了保护用户隐私和节省服务器存储空间，文件与文字信息会在24小时后自动清理。
-
-### Q: 支持哪些文件类型？
-A: 支持所有常见文件类型，包括文档、图片、视频、压缩包等，暂时不支持文件夹，日后有时间再更新。
-
-## 贡献指南
+欢迎贡献代码！请遵循以下步骤：
 
 1. Fork 本项目
 2. 创建特性分支 (`git checkout -b feature/AmazingFeature`)
 3. 提交更改 (`git commit -m 'Add some AmazingFeature'`)
 4. 推送到分支 (`git push origin feature/AmazingFeature`)
-5. 打开 Pull Request
+5. 创建 Pull Request
 
-## 许可证
+### 开发规范
 
-MIT License - 详见 [LICENSE](LICENSE) 文件
+- 使用 ESLint 进行代码检查
+- 遵循现有的代码风格
+- 添加适当的注释和文档
+- 确保所有测试通过
 
-## 联系方式
+## 📄 许可证
 
-如有问题或建议，请通过以下方式联系：
-- 提交 Issue
-- 发送邮件
-- 项目讨论区
+本项目采用 MIT 许可证。详情请参阅 [LICENSE](LICENSE) 文件。
+
+## 🙏 致谢
+
+感谢以下开源项目：
+
+- [Express.js](https://expressjs.com/) - Web 应用框架
+- [Multer](https://github.com/expressjs/multer) - 文件上传中间件
+- [PM2](https://pm2.keymetrics.io/) - 进程管理器
+- [Node.js](https://nodejs.org/) - JavaScript 运行时
+
+## 📞 联系我们
+
+- **项目主页**: https://github.com/your-username/file-transfer-assistant
+- **问题反馈**: https://github.com/your-username/file-transfer-assistant/issues
+- **邮箱**: your-email@example.com
 
 ---
 
-**注意**: 本应用仅用于临时文件传输，请勿上传重要或敏感文件。文件会在24小时后自动删除，请及时下载保存。
+**注意**: 本应用仅供学习和个人使用，请勿用于商业用途。使用时请遵守相关法律法规。

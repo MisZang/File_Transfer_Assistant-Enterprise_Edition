@@ -1,10 +1,8 @@
 #!/bin/bash
 
-# File Transfer Assistant - One-Click Deployment Script for Ubuntu 24.04 LTS
-# 文件传输助手 - Ubuntu 24.04 LTS 一键部署脚本
-# Author: Assistant
-# Version: 1.0.0
-# Description: 自动化部署脚本，包含环境安装、应用配置、服务启动等完整流程
+# 文件传输助手一键部署脚本
+# 支持HTTPS配置，解决CSS/JS加载问题
+# 适用于Ubuntu/CentOS服务器
 
 set -e  # 遇到错误立即退出
 
@@ -15,529 +13,451 @@ YELLOW='\033[1;33m'
 BLUE='\033[0;34m'
 NC='\033[0m' # No Color
 
+# 配置变量
+PROJECT_NAME="file-transfer-assistant"
+GITHUB_REPO="https://github.com/MisZang/Simple-File-Transfer-Assistant.git"
+APP_DIR="/opt/${PROJECT_NAME}"
+HTTP_PORT=12979
+HTTPS_PORT=443
+EXTERNAL_IP="192.238.232.38"
+INTERNAL_IP="172.16.0.35"
+DOMAIN="${EXTERNAL_IP}"  # 可以替换为实际域名
+
 # 日志函数
 log_info() {
-    echo -e "${BLUE}[INFO]${NC} $1"
+    echo -e "${GREEN}[INFO]${NC} $1"
 }
 
-log_success() {
-    echo -e "${GREEN}[SUCCESS]${NC} $1"
-}
-
-log_warning() {
-    echo -e "${YELLOW}[WARNING]${NC} $1"
+log_warn() {
+    echo -e "${YELLOW}[WARN]${NC} $1"
 }
 
 log_error() {
     echo -e "${RED}[ERROR]${NC} $1"
 }
 
+log_step() {
+    echo -e "${BLUE}[STEP]${NC} $1"
+}
+
 # 检查是否为root用户
 check_root() {
-    if [[ $EUID -eq 0 ]]; then
-        log_error "请不要使用root用户运行此脚本！"
-        log_info "建议创建普通用户：sudo adduser fileapp && sudo usermod -aG sudo fileapp"
+    if [[ $EUID -ne 0 ]]; then
+        log_error "此脚本需要root权限运行"
+        log_info "请使用: sudo $0"
         exit 1
     fi
 }
 
-# 检查系统版本
-check_system() {
-    log_info "检查系统版本..."
-    
-    if [[ ! -f /etc/os-release ]]; then
-        log_error "无法检测系统版本"
+# 检测操作系统
+detect_os() {
+    if [[ -f /etc/redhat-release ]]; then
+        OS="centos"
+        PKG_MANAGER="yum"
+    elif [[ -f /etc/lsb-release ]]; then
+        OS="ubuntu"
+        PKG_MANAGER="apt"
+    else
+        log_error "不支持的操作系统"
         exit 1
     fi
-    
-    . /etc/os-release
-    
-    if [[ "$ID" != "ubuntu" ]]; then
-        log_error "此脚本仅支持Ubuntu系统，当前系统：$ID"
-        exit 1
-    fi
-    
-    if [[ "$VERSION_ID" != "24.04" ]]; then
-        log_warning "此脚本专为Ubuntu 24.04 LTS设计，当前版本：$VERSION_ID"
-        read -p "是否继续？(y/N): " -n 1 -r
-        echo
-        if [[ ! $REPLY =~ ^[Yy]$ ]]; then
-            exit 1
-        fi
-    fi
-    
-    log_success "系统检查通过：Ubuntu $VERSION_ID"
+    log_info "检测到操作系统: $OS"
 }
 
 # 更新系统包
 update_system() {
-    log_info "更新系统包..."
-    sudo apt update
-    sudo apt upgrade -y
-    log_success "系统包更新完成"
+    log_step "更新系统包..."
+    if [[ $OS == "ubuntu" ]]; then
+        apt update && apt upgrade -y
+    elif [[ $OS == "centos" ]]; then
+        yum update -y
+    fi
 }
 
 # 安装基础依赖
 install_dependencies() {
-    log_info "安装基础依赖..."
-    sudo apt install -y curl wget git unzip build-essential
-    log_success "基础依赖安装完成"
+    log_step "安装基础依赖..."
+    
+    if [[ $OS == "ubuntu" ]]; then
+        apt install -y curl wget git unzip nginx openssl
+    elif [[ $OS == "centos" ]]; then
+        yum install -y curl wget git unzip nginx openssl
+    fi
 }
 
 # 安装Node.js
 install_nodejs() {
-    log_info "安装Node.js..."
+    log_step "安装Node.js..."
     
-    # 检查是否已安装Node.js
+    # 检查Node.js是否已安装
     if command -v node &> /dev/null; then
         NODE_VERSION=$(node --version)
-        log_info "Node.js已安装，版本：$NODE_VERSION"
+        log_info "Node.js已安装: $NODE_VERSION"
         
-        # 检查版本是否满足要求（>=18.0.0）
-        REQUIRED_VERSION="18.0.0"
-        if node -e "process.exit(process.version.slice(1).split('.').map(Number).reduce((a,b,i)=>a+b*Math.pow(1000,2-i),0) >= '$REQUIRED_VERSION'.split('.').map(Number).reduce((a,b,i)=>a+b*Math.pow(1000,2-i),0) ? 0 : 1)"; then
-            log_success "Node.js版本满足要求"
-            return 0
+        # 检查版本是否满足要求
+        if [[ $(echo $NODE_VERSION | cut -d'v' -f2 | cut -d'.' -f1) -ge 18 ]]; then
+            log_info "Node.js版本满足要求"
+            return
         else
-            log_warning "Node.js版本过低，需要升级"
+            log_warn "Node.js版本过低，需要升级"
         fi
     fi
     
-    # 安装NodeSource仓库
-    curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
-    sudo apt-get install -y nodejs
+    # 安装Node.js 18.x
+    curl -fsSL https://deb.nodesource.com/setup_18.x | bash -
+    if [[ $OS == "ubuntu" ]]; then
+        apt-get install -y nodejs
+    elif [[ $OS == "centos" ]]; then
+        yum install -y nodejs npm
+    fi
     
     # 验证安装
-    if command -v node &> /dev/null && command -v npm &> /dev/null; then
-        log_success "Node.js安装成功，版本：$(node --version)"
-        log_success "npm版本：$(npm --version)"
-    else
-        log_error "Node.js安装失败"
-        exit 1
-    fi
+    node --version
+    npm --version
 }
 
 # 安装PM2
 install_pm2() {
-    log_info "安装PM2..."
+    log_step "安装PM2进程管理器..."
     
-    if command -v pm2 &> /dev/null; then
-        log_info "PM2已安装，版本：$(pm2 --version)"
-        return 0
-    fi
-    
-    sudo npm install -g pm2
-    
-    # 设置PM2开机自启
-    sudo pm2 startup
-    
-    if command -v pm2 &> /dev/null; then
-        log_success "PM2安装成功，版本：$(pm2 --version)"
+    if ! command -v pm2 &> /dev/null; then
+        npm install -g pm2
+        pm2 startup
+        log_info "PM2安装完成"
     else
-        log_error "PM2安装失败"
-        exit 1
+        log_info "PM2已安装"
     fi
 }
 
-# 安装Nginx
-install_nginx() {
-    log_info "安装Nginx..."
+# 下载项目代码
+download_project() {
+    log_step "下载项目代码..."
     
-    if command -v nginx &> /dev/null; then
-        log_info "Nginx已安装，版本：$(nginx -v 2>&1 | cut -d' ' -f3)"
-        return 0
+    # 如果目录存在，先备份
+    if [[ -d $APP_DIR ]]; then
+        log_warn "发现现有安装，创建备份..."
+        mv $APP_DIR "${APP_DIR}.backup.$(date +%Y%m%d_%H%M%S)"
     fi
-    
-    sudo apt install -y nginx
-    
-    # 启动并设置开机自启
-    sudo systemctl start nginx
-    sudo systemctl enable nginx
-    
-    if command -v nginx &> /dev/null; then
-        log_success "Nginx安装成功"
-    else
-        log_error "Nginx安装失败"
-        exit 1
-    fi
-}
-
-# 配置防火墙
-setup_firewall() {
-    log_info "配置防火墙..."
-    
-    # 检查ufw是否安装
-    if ! command -v ufw &> /dev/null; then
-        sudo apt install -y ufw
-    fi
-    
-    # 配置防火墙规则
-    sudo ufw --force reset
-    sudo ufw default deny incoming
-    sudo ufw default allow outgoing
-    sudo ufw allow ssh
-    sudo ufw allow 80/tcp
-    sudo ufw allow 443/tcp
-    sudo ufw --force enable
-    
-    log_success "防火墙配置完成"
-}
-
-# 创建应用目录和用户
-setup_app_environment() {
-    log_info "设置应用环境..."
-    
-    APP_DIR="/var/www/file-transfer-assistant"
     
     # 创建应用目录
-    sudo mkdir -p $APP_DIR
-    sudo chown $USER:$USER $APP_DIR
-    
-    # 复制应用文件
-    log_info "复制应用文件到 $APP_DIR"
-    cp -r ./* $APP_DIR/
-    
-    # 设置正确的权限
-    sudo chown -R $USER:www-data $APP_DIR
-    sudo chmod -R 755 $APP_DIR
-    
-    # 创建uploads目录并设置权限
-    mkdir -p $APP_DIR/uploads
-    sudo chown -R $USER:www-data $APP_DIR/uploads
-    sudo chmod -R 775 $APP_DIR/uploads
-    
-    # 创建logs目录
-    mkdir -p $APP_DIR/logs
-    sudo chown -R $USER:www-data $APP_DIR/logs
-    sudo chmod -R 775 $APP_DIR/logs
-    
-    log_success "应用环境设置完成"
-}
-
-# 安装应用依赖
-install_app_dependencies() {
-    log_info "安装应用依赖..."
-    
-    APP_DIR="/var/www/file-transfer-assistant"
+    mkdir -p $APP_DIR
     cd $APP_DIR
     
-    # 安装生产依赖
-    npm install --production
+    # 克隆项目
+    git clone $GITHUB_REPO .
     
-    log_success "应用依赖安装完成"
+    log_info "项目代码下载完成"
 }
 
-# 配置Nginx
-setup_nginx_config() {
-    log_info "配置Nginx..."
+# 安装项目依赖
+install_project_dependencies() {
+    log_step "安装项目依赖..."
     
-    # 获取服务器IP
-    SERVER_IP=$(curl -s ifconfig.me || echo "localhost")
+    cd $APP_DIR
+    npm install --production
+    
+    log_info "项目依赖安装完成"
+}
+
+# 生成SSL证书
+generate_ssl_certificate() {
+    log_step "生成SSL证书..."
+    
+    SSL_DIR="$APP_DIR/ssl"
+    mkdir -p $SSL_DIR
+    
+    # 生成私钥
+    openssl genrsa -out "$SSL_DIR/server.key" 2048
+    
+    # 生成证书签名请求
+    openssl req -new -key "$SSL_DIR/server.key" -out "$SSL_DIR/server.csr" -subj "/C=CN/ST=Beijing/L=Beijing/O=FileTransfer/OU=IT/CN=$DOMAIN"
+    
+    # 生成自签名证书
+    openssl x509 -req -days 365 -in "$SSL_DIR/server.csr" -signkey "$SSL_DIR/server.key" -out "$SSL_DIR/server.crt"
+    
+    # 设置权限
+    chmod 600 "$SSL_DIR/server.key"
+    chmod 644 "$SSL_DIR/server.crt"
+    
+    log_info "SSL证书生成完成"
+}
+
+# 配置环境变量
+configure_environment() {
+    log_step "配置环境变量..."
+    
+    cd $APP_DIR
+    
+    # 创建.env文件
+    cat > .env << EOF
+# 服务器配置
+PORT=$HTTP_PORT
+HTTPS_PORT=$HTTPS_PORT
+HOST=0.0.0.0
+NODE_ENV=production
+
+# HTTPS配置
+ENABLE_HTTPS=true
+SSL_CERT_PATH=./ssl/server.crt
+SSL_KEY_PATH=./ssl/server.key
+FORCE_HTTPS=true
+
+# 安全配置
+ENABLE_HSTS=true
+HSTS_MAX_AGE=31536000
+HSTS_INCLUDE_SUBDOMAINS=false
+
+# 文件存储配置
+UPLOAD_DIR=./uploads
+FILE_RETENTION_TIME=86400000
+MAX_FILE_SIZE=104857600
+MAX_FILES=10
+
+# 安全限制
+BLOCKED_EXTENSIONS=.exe,.bat,.cmd,.com,.pif,.scr,.vbs,.js
+RATE_LIMIT_MAX=100
+RATE_LIMIT_WINDOW=60000
+
+# 日志配置
+LOG_LEVEL=info
+LOG_DIR=./logs
+ENABLE_CONSOLE_LOG=true
+ENABLE_FILE_LOG=true
+
+# 清理任务
+CLEANUP_ENABLED=true
+CLEANUP_SCHEDULE=0 0 * * *
+
+# 监控配置
+ENABLE_HEALTH_CHECK=true
+ENABLE_METRICS=true
+EOF
+    
+    log_info "环境变量配置完成"
+}
+
+# 配置Nginx反向代理
+configure_nginx() {
+    log_step "配置Nginx反向代理..."
     
     # 创建Nginx配置文件
-    sudo tee /etc/nginx/sites-available/file-transfer-assistant > /dev/null <<EOF
+    cat > /etc/nginx/sites-available/$PROJECT_NAME << EOF
 server {
     listen 80;
-    server_name $SERVER_IP localhost;
+    server_name $DOMAIN $EXTERNAL_IP;
     
-    # 客户端最大上传大小
-    client_max_body_size 100M;
+    # 强制重定向到HTTPS
+    return 301 https://\$server_name\$request_uri;
+}
+
+server {
+    listen 443 ssl http2;
+    server_name $DOMAIN $EXTERNAL_IP;
     
-    # 静态文件服务
-    location / {
-        root /var/www/file-transfer-assistant/public;
-        try_files \$uri \$uri/ @proxy;
-        
-        # 静态文件缓存
-        location ~* \.(css|js|png|jpg|jpeg|gif|ico|svg)\$ {
-            expires 1y;
-            add_header Cache-Control "public, immutable";
-        }
-    }
+    # SSL配置
+    ssl_certificate $APP_DIR/ssl/server.crt;
+    ssl_certificate_key $APP_DIR/ssl/server.key;
     
-    # API代理
-    location @proxy {
-        proxy_pass http://127.0.0.1:3000;
-        proxy_http_version 1.1;
-        proxy_set_header Upgrade \$http_upgrade;
-        proxy_set_header Connection 'upgrade';
-        proxy_set_header Host \$host;
-        proxy_set_header X-Real-IP \$remote_addr;
-        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto \$scheme;
-        proxy_cache_bypass \$http_upgrade;
-        
-        # 超时设置
-        proxy_connect_timeout 60s;
-        proxy_send_timeout 60s;
-        proxy_read_timeout 60s;
-    }
+    # SSL安全配置
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_ciphers ECDHE-RSA-AES128-GCM-SHA256:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-RSA-AES128-SHA256:ECDHE-RSA-AES256-SHA384;
+    ssl_prefer_server_ciphers on;
+    ssl_session_cache shared:SSL:10m;
+    ssl_session_timeout 10m;
     
-    # API路由直接代理
-    location /api/ {
-        proxy_pass http://127.0.0.1:3000;
-        proxy_http_version 1.1;
-        proxy_set_header Upgrade \$http_upgrade;
-        proxy_set_header Connection 'upgrade';
-        proxy_set_header Host \$host;
-        proxy_set_header X-Real-IP \$remote_addr;
-        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto \$scheme;
-        proxy_cache_bypass \$http_upgrade;
-        
-        # 超时设置
-        proxy_connect_timeout 60s;
-        proxy_send_timeout 60s;
-        proxy_read_timeout 60s;
-    }
+    # HSTS
+    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
     
     # 安全头
-    add_header X-Frame-Options "SAMEORIGIN" always;
-    add_header X-XSS-Protection "1; mode=block" always;
-    add_header X-Content-Type-Options "nosniff" always;
-    add_header Referrer-Policy "no-referrer-when-downgrade" always;
-    add_header Content-Security-Policy "default-src 'self' http: https: data: blob: 'unsafe-inline'" always;
+    add_header X-Frame-Options DENY;
+    add_header X-Content-Type-Options nosniff;
+    add_header X-XSS-Protection "1; mode=block";
     
-    # 日志
-    access_log /var/log/nginx/file-transfer-assistant.access.log;
-    error_log /var/log/nginx/file-transfer-assistant.error.log;
+    # 静态文件缓存
+    location ~* \.(css|js|png|jpg|jpeg|gif|ico|svg)\$ {
+        proxy_pass http://127.0.0.1:$HTTP_PORT;
+        proxy_set_header Host \$host;
+        proxy_set_header X-Real-IP \$remote_addr;
+        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto \$scheme;
+        
+        expires 1y;
+        add_header Cache-Control "public, immutable";
+    }
+    
+    # 主要代理配置
+    location / {
+        proxy_pass http://127.0.0.1:$HTTP_PORT;
+        proxy_set_header Host \$host;
+        proxy_set_header X-Real-IP \$remote_addr;
+        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto \$scheme;
+        
+        # WebSocket支持
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade \$http_upgrade;
+        proxy_set_header Connection "upgrade";
+        
+        # 超时配置
+        proxy_connect_timeout 60s;
+        proxy_send_timeout 60s;
+        proxy_read_timeout 60s;
+        
+        # 文件上传大小限制
+        client_max_body_size 110M;
+    }
 }
 EOF
     
     # 启用站点
-    sudo ln -sf /etc/nginx/sites-available/file-transfer-assistant /etc/nginx/sites-enabled/
-    
-    # 删除默认站点
-    sudo rm -f /etc/nginx/sites-enabled/default
+    if [[ $OS == "ubuntu" ]]; then
+        ln -sf /etc/nginx/sites-available/$PROJECT_NAME /etc/nginx/sites-enabled/
+        # 删除默认站点
+        rm -f /etc/nginx/sites-enabled/default
+    elif [[ $OS == "centos" ]]; then
+        ln -sf /etc/nginx/sites-available/$PROJECT_NAME /etc/nginx/conf.d/$PROJECT_NAME.conf
+    fi
     
     # 测试Nginx配置
-    if sudo nginx -t; then
-        log_success "Nginx配置测试通过"
-        sudo systemctl reload nginx
-        log_success "Nginx配置完成"
+    nginx -t
+    
+    log_info "Nginx配置完成"
+}
+
+# 配置防火墙
+configure_firewall() {
+    log_step "配置防火墙..."
+    
+    if command -v ufw &> /dev/null; then
+        # Ubuntu UFW
+        ufw allow 22/tcp
+        ufw allow 80/tcp
+        ufw allow 443/tcp
+        ufw allow $HTTP_PORT/tcp
+        ufw --force enable
+    elif command -v firewall-cmd &> /dev/null; then
+        # CentOS firewalld
+        firewall-cmd --permanent --add-port=22/tcp
+        firewall-cmd --permanent --add-port=80/tcp
+        firewall-cmd --permanent --add-port=443/tcp
+        firewall-cmd --permanent --add-port=$HTTP_PORT/tcp
+        firewall-cmd --reload
     else
-        log_error "Nginx配置测试失败"
-        exit 1
+        log_warn "未检测到防火墙管理工具，请手动配置防火墙"
     fi
+    
+    log_info "防火墙配置完成"
 }
 
-# 配置PM2
-setup_pm2_config() {
-    log_info "配置PM2..."
+# 启动服务
+start_services() {
+    log_step "启动服务..."
     
-    APP_DIR="/var/www/file-transfer-assistant"
     cd $APP_DIR
     
-    # 创建PM2配置文件
-    cat > ecosystem.config.js <<EOF
-module.exports = {
-  apps: [{
-    name: 'file-transfer-assistant',
-    script: 'server.js',
-    cwd: '$APP_DIR',
-    instances: 1,
-    exec_mode: 'fork',
-    env: {
-      NODE_ENV: 'production',
-      PORT: 3000
-    },
-    log_file: '$APP_DIR/logs/combined.log',
-    out_file: '$APP_DIR/logs/out.log',
-    error_file: '$APP_DIR/logs/error.log',
-    log_date_format: 'YYYY-MM-DD HH:mm:ss Z',
-    merge_logs: true,
-    max_memory_restart: '500M',
-    node_args: '--max-old-space-size=512',
-    restart_delay: 4000,
-    max_restarts: 10,
-    min_uptime: '10s',
-    kill_timeout: 5000
-  }]
-};
-EOF
-    
-    log_success "PM2配置完成"
-}
-
-# 启动应用
-start_application() {
-    log_info "启动应用..."
-    
-    APP_DIR="/var/www/file-transfer-assistant"
-    cd $APP_DIR
-    
-    # 停止可能存在的进程
-    pm2 delete file-transfer-assistant 2>/dev/null || true
+    # 停止现有的PM2进程
+    pm2 delete $PROJECT_NAME 2>/dev/null || true
     
     # 启动应用
-    pm2 start ecosystem.config.js
-    
-    # 保存PM2配置
+    pm2 start server.js --name $PROJECT_NAME
     pm2 save
     
-    # 检查应用状态
+    # 重启Nginx
+    systemctl restart nginx
+    systemctl enable nginx
+    
+    log_info "服务启动完成"
+}
+
+# 验证部署
+verify_deployment() {
+    log_step "验证部署..."
+    
+    # 等待服务启动
     sleep 5
-    if pm2 list | grep -q "file-transfer-assistant.*online"; then
-        log_success "应用启动成功"
+    
+    # 检查PM2状态
+    pm2 status
+    
+    # 检查端口监听
+    if netstat -tlnp | grep :$HTTP_PORT > /dev/null; then
+        log_info "HTTP服务正常运行在端口 $HTTP_PORT"
     else
-        log_error "应用启动失败"
-        pm2 logs file-transfer-assistant --lines 20
-        exit 1
-    fi
-}
-
-# 创建管理脚本
-create_management_scripts() {
-    log_info "创建管理脚本..."
-    
-    # 创建启动脚本
-    sudo tee /usr/local/bin/file-app-start > /dev/null <<'EOF'
-#!/bin/bash
-cd /var/www/file-transfer-assistant
-pm2 start ecosystem.config.js
-echo "文件传输助手已启动"
-EOF
-    
-    # 创建停止脚本
-    sudo tee /usr/local/bin/file-app-stop > /dev/null <<'EOF'
-#!/bin/bash
-pm2 stop file-transfer-assistant
-echo "文件传输助手已停止"
-EOF
-    
-    # 创建重启脚本
-    sudo tee /usr/local/bin/file-app-restart > /dev/null <<'EOF'
-#!/bin/bash
-cd /var/www/file-transfer-assistant
-pm2 restart file-transfer-assistant
-echo "文件传输助手已重启"
-EOF
-    
-    # 创建状态查看脚本
-    sudo tee /usr/local/bin/file-app-status > /dev/null <<'EOF'
-#!/bin/bash
-pm2 list
-pm2 logs file-transfer-assistant --lines 10
-EOF
-    
-    # 设置执行权限
-    sudo chmod +x /usr/local/bin/file-app-*
-    
-    log_success "管理脚本创建完成"
-    log_info "可用命令：file-app-start, file-app-stop, file-app-restart, file-app-status"
-}
-
-# 运行健康检查
-health_check() {
-    log_info "运行健康检查..."
-    
-    # 检查端口是否监听
-    if netstat -tlnp | grep -q ":3000.*LISTEN"; then
-        log_success "应用端口3000正在监听"
-    else
-        log_error "应用端口3000未监听"
-        return 1
+        log_error "HTTP服务未正常启动"
     fi
     
-    # 检查HTTP响应
-    if curl -f -s http://localhost:3000/api/health > /dev/null; then
-        log_success "应用健康检查通过"
+    if netstat -tlnp | grep :443 > /dev/null; then
+        log_info "HTTPS服务正常运行在端口 443"
     else
-        log_warning "应用健康检查失败，但服务可能仍在启动中"
+        log_warn "HTTPS服务未正常启动"
     fi
     
-    # 检查Nginx状态
-    if systemctl is-active --quiet nginx; then
-        log_success "Nginx服务运行正常"
+    # 测试HTTP响应
+    if curl -s -o /dev/null -w "%{http_code}" http://localhost:$HTTP_PORT | grep -q "200\|301\|302"; then
+        log_info "HTTP服务响应正常"
     else
-        log_error "Nginx服务未运行"
-        return 1
+        log_error "HTTP服务响应异常"
     fi
     
-    return 0
+    log_info "部署验证完成"
 }
 
 # 显示部署信息
 show_deployment_info() {
-    SERVER_IP=$(curl -s ifconfig.me || echo "localhost")
+    log_step "部署完成！"
     
-    echo
-    log_success "=== 部署完成 ==="
-    echo
-    log_info "应用访问地址："
-    echo "  本地访问: http://localhost"
-    echo "  外网访问: http://$SERVER_IP"
-    echo
-    log_info "管理命令："
-    echo "  启动应用: file-app-start"
-    echo "  停止应用: file-app-stop"
-    echo "  重启应用: file-app-restart"
-    echo "  查看状态: file-app-status"
-    echo
-    log_info "日志位置："
-    echo "  应用日志: /var/www/file-transfer-assistant/logs/"
-    echo "  Nginx日志: /var/log/nginx/"
-    echo "  PM2日志: pm2 logs file-transfer-assistant"
-    echo
-    log_info "配置文件："
-    echo "  应用配置: /var/www/file-transfer-assistant/config/config.js"
-    echo "  Nginx配置: /etc/nginx/sites-available/file-transfer-assistant"
-    echo "  PM2配置: /var/www/file-transfer-assistant/ecosystem.config.js"
-    echo
-    log_warning "注意事项："
-    echo "  1. 文件会在24小时后自动删除"
-    echo "  2. 单个文件最大100MB"
-    echo "  3. 请定期检查磁盘空间"
-    echo "  4. 建议配置SSL证书以启用HTTPS"
-    echo
+    echo -e "${GREEN}===========================================${NC}"
+    echo -e "${GREEN}    文件传输助手部署成功！${NC}"
+    echo -e "${GREEN}===========================================${NC}"
+    echo -e "${BLUE}访问地址:${NC}"
+    echo -e "  HTTP:  http://$EXTERNAL_IP:$HTTP_PORT"
+    echo -e "  HTTPS: https://$EXTERNAL_IP"
+    echo -e "  内网:  http://$INTERNAL_IP:$HTTP_PORT"
+    echo ""
+    echo -e "${BLUE}管理命令:${NC}"
+    echo -e "  查看状态: pm2 status"
+    echo -e "  查看日志: pm2 logs $PROJECT_NAME"
+    echo -e "  重启服务: pm2 restart $PROJECT_NAME"
+    echo -e "  停止服务: pm2 stop $PROJECT_NAME"
+    echo ""
+    echo -e "${BLUE}配置文件:${NC}"
+    echo -e "  应用目录: $APP_DIR"
+    echo -e "  配置文件: $APP_DIR/.env"
+    echo -e "  SSL证书: $APP_DIR/ssl/"
+    echo -e "  Nginx配置: /etc/nginx/sites-available/$PROJECT_NAME"
+    echo ""
+    echo -e "${YELLOW}注意事项:${NC}"
+    echo -e "  1. 首次访问HTTPS可能需要接受自签名证书警告"
+    echo -e "  2. 文件将在24小时后自动删除"
+    echo -e "  3. 建议定期备份重要数据"
+    echo -e "${GREEN}===========================================${NC}"
 }
 
 # 主函数
 main() {
-    echo "=== 文件传输助手 - Ubuntu 24.04 LTS 一键部署脚本 ==="
-    echo
+    log_info "开始部署文件传输助手..."
     
-    # 检查运行环境
     check_root
-    check_system
-    
-    # 系统准备
+    detect_os
     update_system
     install_dependencies
-    
-    # 安装运行环境
     install_nodejs
     install_pm2
-    install_nginx
+    download_project
+    install_project_dependencies
+    generate_ssl_certificate
+    configure_environment
+    configure_nginx
+    configure_firewall
+    start_services
+    verify_deployment
+    show_deployment_info
     
-    # 配置系统
-    setup_firewall
-    
-    # 部署应用
-    setup_app_environment
-    install_app_dependencies
-    
-    # 配置服务
-    setup_nginx_config
-    setup_pm2_config
-    
-    # 启动服务
-    start_application
-    
-    # 创建管理工具
-    create_management_scripts
-    
-    # 健康检查
-    if health_check; then
-        show_deployment_info
-        log_success "部署成功完成！"
-    else
-        log_error "部署过程中出现问题，请检查日志"
-        exit 1
-    fi
+    log_info "部署完成！"
 }
 
-# 脚本入口
-if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
-    main "$@"
-fi
+# 错误处理
+trap 'log_error "部署过程中发生错误，请检查日志"; exit 1' ERR
+
+# 执行主函数
+main "$@"

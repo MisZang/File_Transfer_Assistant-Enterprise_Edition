@@ -11,9 +11,18 @@ const os = require('os');
 const config = {
     // 服务器配置
     server: {
-        port: process.env.PORT || 3000,
+        port: process.env.PORT || 12979,
+        httpsPort: process.env.HTTPS_PORT || 3443,
         host: process.env.HOST || '0.0.0.0',
-        env: process.env.NODE_ENV || 'development'
+        env: process.env.NODE_ENV || 'development',
+        // HTTPS配置
+        https: {
+            enabled: process.env.ENABLE_HTTPS === 'true',
+            keyPath: process.env.SSL_KEY_PATH || path.join(__dirname, '..', 'ssl', 'server.key'),
+            certPath: process.env.SSL_CERT_PATH || path.join(__dirname, '..', 'ssl', 'server.crt'),
+            // 强制HTTPS重定向
+            forceHttps: process.env.FORCE_HTTPS === 'true'
+        }
     },
     
     // 文件存储配置
@@ -22,8 +31,8 @@ const config = {
         uploadDir: process.env.UPLOAD_DIR || path.join(__dirname, '..', 'uploads'),
         // 临时文件目录
         tempDir: process.env.TEMP_DIR || os.tmpdir(),
-        // 文件保留时间（毫秒）- 测试20秒后是否会删除文件
-        fileRetentionTime: parseInt(process.env.FILE_RETENTION_TIME) || 20,
+        // 文件保留时间（毫秒）- 24小时
+        fileRetentionTime: parseInt(process.env.FILE_RETENTION_TIME) || 24 * 60 * 60 * 1000,
         // 单个文件最大大小（字节）- 100MB
         maxFileSize: parseInt(process.env.MAX_FILE_SIZE) || 100 * 1024 * 1024,
         // 同时上传文件数量限制
@@ -58,8 +67,14 @@ const config = {
             process.env.ALLOWED_ORIGINS.split(',') : ['*'],
         // 请求频率限制（每分钟最大请求数）
         rateLimitMax: parseInt(process.env.RATE_LIMIT_MAX) || 100,
-        // 请求频率限制时间窗口（毫秒）
-        rateLimitWindow: parseInt(process.env.RATE_LIMIT_WINDOW) || 60 * 1000
+        // 请求频率限制窗口时间（毫秒）
+        rateLimitWindow: parseInt(process.env.RATE_LIMIT_WINDOW) || 60 * 1000,
+        // HTTPS安全配置
+        hsts: {
+            enabled: process.env.ENABLE_HSTS === 'true',
+            maxAge: parseInt(process.env.HSTS_MAX_AGE) || 31536000, // 1年
+            includeSubDomains: process.env.HSTS_INCLUDE_SUBDOMAINS === 'true'
+        }
     },
     
     // 日志配置

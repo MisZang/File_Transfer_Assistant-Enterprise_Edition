@@ -8,6 +8,7 @@
 const express = require('express');
 const path = require('path');
 const fs = require('fs-extra');
+const https = require('https');
 const cors = require('cors');
 const helmet = require('helmet');
 const morgan = require('morgan');
@@ -120,20 +121,37 @@ async function ensureDirectories() {
 
 // 配置中间件
 function setupMiddleware() {
-    // 安全中间件
+    // 安全中间件 - 支持HTTP和HTTPS环境
     app.use(helmet({
-        contentSecurityPolicy: {
+        contentSecurityPolicy: config.server.https.enabled ? {
             directives: {
                 defaultSrc: ["'self'"],
                 styleSrc: ["'self'", "'unsafe-inline'"],
                 scriptSrc: ["'self'"],
                 imgSrc: ["'self'", "data:"],
+                connectSrc: ["'self'"],
                 fontSrc: ["'self'"],
-                connectSrc: ["'self'"]
+                objectSrc: ["'none'"],
+                mediaSrc: ["'self'"],
+                frameSrc: ["'none'"]
             }
-        },
-        crossOriginEmbedderPolicy: false
+        } : false, // HTTP环境禁用CSP
+        crossOriginEmbedderPolicy: false,
+        crossOriginOpenerPolicy: false,
+        originAgentCluster: false,
+        hsts: config.server.https.enabled && config.security.hsts.enabled ? {
+            maxAge: config.security.hsts.maxAge,
+            includeSubDomains: config.security.hsts.includeSubDomains
+        } : false
     }));
+    
+    // 手动设置必要的安全头部（适用于HTTP环境）
+    app.use((req, res, next) => {
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('X-Frame-Options', 'DENY');
+        res.setHeader('X-XSS-Protection', '1; mode=block');
+        next();
+    });
     
     // CORS配置
     if (config.security.enableCors) {
@@ -378,9 +396,20 @@ async function getUploadStats() {
 
 // 启动服务器
 function startServer() {
-    server = app.listen(config.server.port, config.server.host, () => {
+    // 如果启用强制HTTPS，添加重定向中间件
+    if (config.server.https.enabled && config.server.https.forceHttps) {
+        app.use((req, res, next) => {
+            if (!req.secure && req.get('x-forwarded-proto') !== 'https') {
+                return res.redirect(301, `https://${req.get('host')}${req.url}`);
+            }
+            next();
+        });
+    }
+    
+    // HTTP服务器
+    const httpServer = app.listen(config.server.port, config.server.host, () => {
         logger.info(`File Transfer Assistant started successfully!`);
-        logger.info(`Server running on http://${config.server.host}:${config.server.port}`);
+        logger.info(`HTTP Server running on http://${config.server.host}:${config.server.port}`);
         logger.info(`Environment: ${config.server.env}`);
         logger.info(`Upload directory: ${config.storage.uploadDir}`);
         logger.info(`Max file size: ${config.utils.formatFileSize(config.storage.maxFileSize)}`);
@@ -391,19 +420,104 @@ function startServer() {
         }
     });
     
-    server.on('error', (error) => {
+    // HTTPS服务器（如果启用）
+    let httpsServer;
+    if (config.server.https.enabled) {
+        try {
+            const httpsOptions = {
+                key: fs.readFileSync(config.server.https.keyPath),
+                cert: fs.readFileSync(config.server.https.certPath)
+            };
+            
+            httpsServer = https.createServer(httpsOptions, app);
+            
+            httpsServer.listen(config.server.httpsPort, config.server.host, () => {
+                logger.info(`HTTPS Server running on https://${config.server.host}:${config.server.httpsPort}`);
+                logger.info(`SSL Certificate: ${config.server.https.certPath}`);
+                logger.info(`SSL Private Key: ${config.server.https.keyPath}`);
+                if (config.server.https.forceHttps) {
+                    logger.info(`Force HTTPS redirect: enabled`);
+                }
+            });
+            
+            httpsServer.on('error', (error) => {
+                logger.error('HTTPS Server error:', error);
+                if (error.code === 'EADDRINUSE') {
+                    logger.error(`HTTPS Port ${config.server.httpsPort} is already in use`);
+                } else if (error.code === 'ENOENT') {
+                    logger.error('SSL certificate or key file not found');
+                    logger.error('Please check the certificate paths in configuration');
+                }
+            });
+            
+            // 设置HTTPS服务器超时
+            httpsServer.timeout = config.performance.uploadTimeout;
+            httpsServer.keepAliveTimeout = 65000;
+            httpsServer.headersTimeout = 66000;
+            
+        } catch (error) {
+            logger.error('Failed to start HTTPS server:', error);
+            if (error.code === 'ENOENT') {
+                logger.error('SSL certificate or key file not found');
+                logger.error('Please run the following commands to generate self-signed certificates:');
+                logger.error('mkdir -p ssl');
+                logger.error('openssl genrsa -out ssl/server.key 2048');
+                logger.error('openssl req -new -key ssl/server.key -out ssl/server.csr');
+                logger.error('openssl x509 -req -days 365 -in ssl/server.csr -signkey ssl/server.key -out ssl/server.crt');
+            }
+            logger.info('Continuing with HTTP only...');
+        }
+    }
+    
+    httpServer.on('error', (error) => {
         if (error.code === 'EADDRINUSE') {
-            logger.error(`Port ${config.server.port} is already in use`);
+            logger.error(`HTTP Port ${config.server.port} is already in use`);
         } else {
-            logger.error('Server error:', error);
+            logger.error('HTTP Server error:', error);
         }
         process.exit(1);
     });
     
-    // 设置服务器超时
-    server.timeout = config.performance.uploadTimeout;
-    server.keepAliveTimeout = 65000;
-    server.headersTimeout = 66000;
+    // 设置HTTP服务器超时
+    httpServer.timeout = config.performance.uploadTimeout;
+    httpServer.keepAliveTimeout = 65000;
+    httpServer.headersTimeout = 66000;
+    
+    server = httpServer; // 保持向后兼容
+    
+    // 优雅关闭时同时关闭HTTPS服务器
+    const originalGracefulShutdown = gracefulShutdown;
+    gracefulShutdown = function(signal) {
+        logger.info(`Received ${signal}. Starting graceful shutdown...`);
+        
+        const servers = [httpServer];
+        if (httpsServer) {
+            servers.push(httpsServer);
+        }
+        
+        let closedCount = 0;
+        const totalServers = servers.length;
+        
+        servers.forEach(srv => {
+            srv.close((err) => {
+                closedCount++;
+                if (err) {
+                    logger.error('Error during server shutdown:', err);
+                }
+                
+                if (closedCount === totalServers) {
+                    logger.info('All servers closed successfully');
+                    process.exit(0);
+                }
+            });
+        });
+        
+        // 强制关闭超时
+        setTimeout(() => {
+            logger.error('Forced shutdown due to timeout');
+            process.exit(1);
+        }, 10000);
+    };
 }
 
 // 导出app用于测试
