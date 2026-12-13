@@ -29,10 +29,14 @@ const config = {
     storage: {
         // 上传文件存储目录
         uploadDir: process.env.UPLOAD_DIR || path.join(__dirname, '..', 'uploads'),
+        // 数据目录（消息历史、管理令牌等内部数据，不对外暴露）
+        dataDir: process.env.DATA_DIR || path.join(__dirname, '..', 'data'),
         // 临时文件目录
         tempDir: process.env.TEMP_DIR || os.tmpdir(),
-        // 文件保留时间（毫秒）- 24小时
+        // 文件保留时间（毫秒）- 24小时（对所有文件统一，不再按 .txt 特殊处理）
         fileRetentionTime: parseInt(process.env.FILE_RETENTION_TIME) || 24 * 60 * 60 * 1000,
+        // 文字消息保留时间（毫秒）- 8小时
+        textRetentionTime: parseInt(process.env.TEXT_RETENTION_TIME) || 8 * 60 * 60 * 1000,
         // 单个文件最大大小（字节）- 100MB
         maxFileSize: parseInt(process.env.MAX_FILE_SIZE) || 100 * 1024 * 1024,
         // 同时上传文件数量限制
@@ -65,6 +69,10 @@ const config = {
         // 允许的源（CORS）
         allowedOrigins: process.env.ALLOWED_ORIGINS ? 
             process.env.ALLOWED_ORIGINS.split(',') : ['*'],
+        // 重构修复：是否启用请求频率限制（默认启用。原先读不到该字段，限流永远跳过）
+        enableRateLimit: process.env.ENABLE_RATE_LIMIT !== 'false',
+        // 管理令牌（保护删除/清空等危险操作；为空则启动时自动生成并保存到 data/admin_token.txt）
+        adminToken: process.env.ADMIN_TOKEN || null,
         // 请求频率限制（每分钟最大请求数）
         rateLimitMax: parseInt(process.env.RATE_LIMIT_MAX) || 100,
         // 请求频率限制窗口时间（毫秒）
@@ -249,8 +257,16 @@ const utils = {
     
     // 生成安全的文件名
     sanitizeFilename(filename) {
-        // 移除危险字符
-        let sanitized = filename.replace(/[<>:"/\\|?*]/g, '_');
+        if (typeof filename !== 'string' || !filename.trim()) {
+            return 'unnamed';
+        }
+        // 移除危险字符与控制字符
+        let sanitized = filename.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_');
+        // 去掉末尾的点或空格（防止 "xxx.exe." 绕过扩展名黑名单，也避免 Windows 保留名问题）
+        sanitized = sanitized.replace(/[.\s]+$/, '');
+        if (!sanitized.trim()) {
+            return 'unnamed';
+        }
         
         // 限制长度
         if (sanitized.length > finalConfig.security.maxFilenameLength) {

@@ -19,6 +19,7 @@ const cron = require('node-cron');
 const config = require('./config/config');
 const logger = require('./utils/logger');
 const fileCleanup = require('./middleware/fileCleanup');
+const { getAdminToken } = require('./middleware/adminAuth');
 
 // 导入路由
 const uploadRoutes = require('./routes/upload');
@@ -92,11 +93,17 @@ async function initializeApp() {
             startCleanupScheduler();
         }
         
+        // 初始化管理令牌（删除/清空等危险操作需要携带该令牌）
+        const adminToken = getAdminToken();
+        if (adminToken) {
+            logger.info('Admin token ready. Delete/batch-delete/clear-history/cleanup operations require it (X-Admin-Token header).');
+        }
+        
         // 启动服务器
         startServer();
         
     } catch (error) {
-        logger.error('Failed to initialize application:', error);
+        logger.error('Failed to initialize application:', error.message);
         process.exit(1);
     }
 }
@@ -105,6 +112,7 @@ async function initializeApp() {
 async function ensureDirectories() {
     const directories = [
         config.storage.uploadDir,
+        config.storage.dataDir,
         config.logging.logDir
     ];
     
@@ -322,8 +330,11 @@ function setupErrorHandling() {
         const status = error.status || error.statusCode || 500;
         
         // 构建错误响应
+        // 重构修复：非开发环境下不回传原始 error.message，
+        // 避免 ENOENT 等错误把服务器完整路径泄露给客户端
+        const exposeDetail = config.development.verboseErrors || error.expose === true;
         const errorResponse = {
-            error: error.message || 'Internal Server Error',
+            error: exposeDetail ? (error.message || 'Internal Server Error') : '服务器内部错误（详情见日志）',
             status: status,
             timestamp: new Date().toISOString(),
             requestId: req.id

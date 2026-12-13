@@ -15,6 +15,18 @@ const fileCleanup = require('../middleware/fileCleanup');
 
 const router = express.Router();
 
+// 上传目录中的保留文件（内部数据，绝不允许通过下载接口访问）
+const RESERVED_FILENAMES = ['message_history.json'];
+
+// 构建 Content-Disposition：中文等非 ASCII 文件名使用 RFC 5987 的 filename* 形式，
+// 同时提供 ASCII 回退，避免中文文件名变成乱码串
+function buildContentDisposition(filename) {
+    const asciiFallback = filename
+        .replace(/[^\x20-\x7E]/g, '_')
+        .replace(/"/g, "'");
+    return `attachment; filename="${asciiFallback}"; filename*=UTF-8''${encodeURIComponent(filename)}`;
+}
+
 // 下载速率限制
 const downloadRateLimitMap = new Map();
 const downloadRateLimit = (req, res, next) => {
@@ -90,6 +102,14 @@ const validateFilename = (req, res, next) => {
         });
     }
     
+    // 内部数据文件禁止下载（重构前 message_history.json 曾放在 uploads 下可被直接拉取，泄露全部文字内容）
+    if (RESERVED_FILENAMES.includes(filename) || filename.startsWith('.')) {
+        return res.status(404).json({
+            error: 'File not found',
+            code: 'FILE_NOT_FOUND'
+        });
+    }
+    
     next();
 };
 
@@ -156,39 +176,58 @@ router.get('/:filename', downloadRateLimit, validateFilename, async (req, res) =
         // 获取MIME类型
         const mimeType = mime.lookup(originalName) || 'application/octet-stream';
         
-        // 设置响应头
+        // 设置响应头（含 UTF-8 文件名）
         res.setHeader('Content-Type', mimeType);
-        res.setHeader('Content-Length', stats.size);
-        res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(originalName)}"`);
+        res.setHeader('Content-Disposition', buildContentDisposition(originalName));
         res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
         res.setHeader('Pragma', 'no-cache');
         res.setHeader('Expires', '0');
         
-        // 支持断点续传
+        // 支持断点续传（健壮解析：支持 bytes=0-、bytes=-N 后缀区间、非法值回退到完整下载）
         const range = req.headers.range;
+        let rangeSpec = null;
+        
         if (range) {
-            const parts = range.replace(/bytes=/, "").split("-");
-            const start = parseInt(parts[0], 10);
-            const end = parts[1] ? parseInt(parts[1], 10) : stats.size - 1;
-            
-            if (start >= stats.size || end >= stats.size) {
-                res.status(416).json({
-                    error: 'Range not satisfiable',
-                    code: 'INVALID_RANGE'
-                });
-                return;
+            const match = /^bytes=(\d*)-(\d*)$/.exec(String(range).trim());
+            if (match && (match[1] !== '' || match[2] !== '')) {
+                if (match[1] === '') {
+                    // 后缀区间：bytes=-500 表示最后 500 字节
+                    const suffix = parseInt(match[2], 10);
+                    if (Number.isFinite(suffix) && suffix > 0) {
+                        const start = Math.max(0, stats.size - suffix);
+                        rangeSpec = { start, end: stats.size - 1 };
+                    }
+                } else {
+                    const start = parseInt(match[1], 10);
+                    const end = match[2] === '' ? stats.size - 1 : parseInt(match[2], 10);
+                    if (Number.isFinite(start) && Number.isFinite(end) && end >= start) {
+                        rangeSpec = { start, end: Math.min(end, stats.size - 1) };
+                    }
+                }
             }
-            
-            const chunksize = (end - start) + 1;
+        }
+        
+        if (range && rangeSpec && rangeSpec.start >= stats.size) {
+            // 起始位置超出文件大小
+            res.setHeader('Content-Range', `bytes */${stats.size}`);
+            return res.status(416).json({
+                error: 'Range not satisfiable',
+                code: 'INVALID_RANGE'
+            });
+        }
+        
+        // 无法解析的 Range（如多区间）回退为完整下载，避免 500
+        if (rangeSpec) {
+            const chunksize = (rangeSpec.end - rangeSpec.start) + 1;
             res.status(206);
-            res.setHeader('Content-Range', `bytes ${start}-${end}/${stats.size}`);
+            res.setHeader('Content-Range', `bytes ${rangeSpec.start}-${rangeSpec.end}/${stats.size}`);
             res.setHeader('Accept-Ranges', 'bytes');
             res.setHeader('Content-Length', chunksize);
             
             // 创建读取流（指定范围）
-            const stream = fs.createReadStream(filePath, { start, end });
+            const stream = fs.createReadStream(filePath, { start: rangeSpec.start, end: rangeSpec.end });
             
-            requestLogger.info(`Partial download started: ${filename} (${start}-${end}/${stats.size})`, {
+            requestLogger.info(`Partial download started: ${filename} (${rangeSpec.start}-${rangeSpec.end}/${stats.size})`, {
                 originalName,
                 size: chunksize,
                 clientIP: req.ip,
@@ -279,7 +318,7 @@ router.head('/:filename', downloadRateLimit, validateFilename, async (req, res) 
         
         res.setHeader('Content-Type', mimeType);
         res.setHeader('Content-Length', stats.size);
-        res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(originalName)}"`);
+        res.setHeader('Content-Disposition', buildContentDisposition(originalName));
         res.setHeader('Accept-Ranges', 'bytes');
         res.setHeader('Last-Modified', stats.mtime.toUTCString());
         

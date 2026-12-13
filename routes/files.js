@@ -12,8 +12,12 @@ const mime = require('mime-types');
 const config = require('../config/config');
 const logger = require('../utils/logger');
 const fileCleanup = require('../middleware/fileCleanup');
+const { requireAdmin } = require('../middleware/adminAuth');
 
 const router = express.Router();
+
+// 上传目录中的保留文件（内部数据，不允许通过文件接口删除/下载）
+const RESERVED_FILENAMES = ['message_history.json'];
 
 // 速率限制
 const listRateLimitMap = new Map();
@@ -251,8 +255,8 @@ router.get('/', listRateLimit, async (req, res) => {
     }
 });
 
-// 删除文件
-router.delete('/:filename', listRateLimit, async (req, res) => {
+// 删除文件（需要管理令牌，防止任何人删掉别人的文件）
+router.delete('/:filename', requireAdmin, listRateLimit, async (req, res) => {
     const requestLogger = logger.child({ requestId: req.id });
     const filename = req.params.filename;
     
@@ -262,6 +266,14 @@ router.delete('/:filename', listRateLimit, async (req, res) => {
             return res.status(400).json({
                 error: 'Invalid filename',
                 code: 'INVALID_FILENAME'
+            });
+        }
+        
+        // 内部数据文件不允许通过此接口删除
+        if (RESERVED_FILENAMES.includes(filename)) {
+            return res.status(400).json({
+                error: 'Reserved filename',
+                code: 'RESERVED_FILENAME'
             });
         }
         
@@ -308,8 +320,8 @@ router.delete('/:filename', listRateLimit, async (req, res) => {
     }
 });
 
-// 批量删除文件
-router.post('/batch-delete', listRateLimit, async (req, res) => {
+// 批量删除文件（需要管理令牌）
+router.post('/batch-delete', requireAdmin, listRateLimit, async (req, res) => {
     const requestLogger = logger.child({ requestId: req.id });
     const { filenames } = req.body;
     
@@ -338,7 +350,8 @@ router.post('/batch-delete', listRateLimit, async (req, res) => {
         for (const filename of filenames) {
             try {
                 // 验证文件名
-                if (!filename || filename.includes('..') || filename.includes('/') || filename.includes('\\')) {
+                if (!filename || filename.includes('..') || filename.includes('/') || filename.includes('\\')
+                    || RESERVED_FILENAMES.includes(filename)) {
                     results.failed.push({
                         filename,
                         error: 'Invalid filename'
@@ -402,8 +415,8 @@ router.post('/batch-delete', listRateLimit, async (req, res) => {
     }
 });
 
-// 清理过期文件
-router.post('/cleanup', listRateLimit, async (req, res) => {
+// 手动清理过期文件（需要管理令牌，否则公网上可被任意人触发）
+router.post('/cleanup', requireAdmin, listRateLimit, async (req, res) => {
     const requestLogger = logger.child({ requestId: req.id });
     
     try {
@@ -529,16 +542,13 @@ function getFileIcon(filename) {
 }
 
 /**
- * 根据文件类型获取保留时间
- * @param {string} fileName - 文件名
- * @returns {number} 保留时间（毫秒）
+ * 获取文件保留时间
+ * 重构修复：原先 .txt 一律按 8 小时（文字消息规则）算，
+ * 与界面上承诺的 24 小时不一致，导致普通 .txt 文件提前被清理。
+ * 现在所有上传文件统一按配置的 24 小时；文字消息的 8 小时规则只在消息历史中生效。
  */
 function getFileRetentionTime(fileName) {
-    // 文字文件(.txt)保留8小时，其他文件保留24小时
-    if (fileName.toLowerCase().endsWith('.txt')) {
-        return 8 * 60 * 60 * 1000; // 8小时
-    }
-    return config.storage.fileRetentionTime; // 24小时（默认）
+    return config.storage.fileRetentionTime;
 }
 
 // 错误处理中间件

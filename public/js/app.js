@@ -13,6 +13,15 @@ class FileTransferApp {
         this.uploadQueue = [];
         this.isUploading = false;
         
+        // 文件列表分页状态（重构修复：原先不带分页参数，超过 50 个后旧文件在界面上“消失”）
+        this.filesPage = 1;
+        this.filesPageSize = 50;
+        this.filesTotalPages = 1;
+        this.filesTotal = 0;
+        
+        // 管理令牌（删除文件、清空历史需要；首次使用时输入一次，存入 localStorage）
+        this.adminToken = localStorage.getItem('fta_admin_token') || '';
+        
         // 自动刷新相关配置
         this.autoRefreshInterval = 5000; // 5秒刷新一次
         this.fileListTimer = null;
@@ -123,7 +132,10 @@ class FileTransferApp {
             this.refreshBtn.addEventListener('click', () => this.refreshContent());
         }
         if (this.viewAllBtn) {
-            this.viewAllBtn.addEventListener('click', () => this.loadFileList());
+            this.viewAllBtn.addEventListener('click', () => {
+                this.filesPage = 1;
+                this.loadFileList(true);
+            });
         }
         
         // 模态框事件
@@ -163,7 +175,8 @@ class FileTransferApp {
             });
         }
         if (this.clearHistoryBtn) {
-            this.clearHistoryBtn.addEventListener('click', () => this.clearText());
+            // 重构修复：原先错绑了 clearText()（只清空输入框），点击后历史根本不会被清空
+            this.clearHistoryBtn.addEventListener('click', () => this.clearMessageHistory());
         }
         
         // 底部链接事件
@@ -359,7 +372,9 @@ class FileTransferApp {
                 } else {
                     try {
                         const error = JSON.parse(xhr.responseText);
-                        reject(new Error(error.message || '上传失败'));
+                        // 重构修复：后端错误字段是 error 而非 message，原先永远只提示“上传失败”
+                        const reason = error.error || error.message || `上传失败 (${xhr.status})`;
+                        reject(new Error(reason));
                     } catch {
                         reject(new Error(`上传失败 (${xhr.status})`));
                     }
@@ -396,12 +411,18 @@ class FileTransferApp {
         try {
             this.lastFileListRequest = now;
             
-            const response = await fetch(`${this.apiBase}/files`);
+            // 携带分页参数，后端默认只返 50 条，不带参数时旧文件在界面上丢失
+            const response = await fetch(
+                `${this.apiBase}/files?page=${this.filesPage}&limit=${this.filesPageSize}&sort=uploadTime&order=desc`
+            );
             if (!response.ok) {
                 throw new Error(`HTTP ${response.status}`);
             }
             
             const data = await response.json();
+            const pagination = data.pagination || {};
+            this.filesTotalPages = Math.max(1, pagination.totalPages || 1);
+            this.filesTotal = pagination.total || (data.files || []).length;
             this.renderFileList(data.files || []);
             this.lastFileListUpdate = Date.now(); // 更新文件列表刷新时间戳
             
@@ -416,7 +437,7 @@ class FileTransferApp {
      * 渲染文件列表
      */
     renderFileList(files) {
-        if (files.length === 0) {
+        if (files.length === 0 && this.filesPage <= 1) {
             this.filesEmpty.style.display = 'block';
             this.filesList.style.display = 'none';
             return;
@@ -425,16 +446,81 @@ class FileTransferApp {
         this.filesEmpty.style.display = 'none';
         this.filesList.style.display = 'block';
         
-        this.filesList.innerHTML = files.map(file => this.createFileItem(file)).join('');
+        const itemsHtml = files.map(file => this.createFileItem(file)).join('');
+        const pagerHtml = this.createPaginationBar();
+        this.filesList.innerHTML = itemsHtml + pagerHtml;
         
         // 绑定下载事件
         this.filesList.querySelectorAll('.download-btn').forEach(btn => {
             btn.addEventListener('click', (e) => {
                 e.stopPropagation();
-                const filename = btn.dataset.filename;
-                this.downloadFile(filename);
+                this.downloadFile(btn.dataset.filename);
             });
         });
+        
+        // 绑定删除事件（需要管理令牌）
+        this.filesList.querySelectorAll('.delete-btn').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                this.deleteFile(btn.dataset.filename, btn.dataset.originalname);
+            });
+        });
+        
+        // 绑定分页事件
+        this.filesList.querySelectorAll('.page-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const target = parseInt(btn.dataset.page, 10);
+                if (Number.isFinite(target) && target >= 1 && target <= this.filesTotalPages) {
+                    this.goToFilesPage(target);
+                }
+            });
+        });
+    }
+    
+    /**
+     * 生成分页条
+     */
+    createPaginationBar() {
+        if (this.filesTotalPages <= 1) {
+            return this.filesTotal > 0 ? `
+                <div class="pagination-bar" style="display:flex;justify-content:center;padding:10px 0;font-size:12px;">
+                    <span>共 ${this.filesTotal} 个文件</span>
+                </div>` : '';
+        }
+        
+        const prevDisabled = this.filesPage <= 1 ? 'disabled' : '';
+        const nextDisabled = this.filesPage >= this.filesTotalPages ? 'disabled' : '';
+        
+        return `
+            <div class="pagination-bar" style="display:flex;justify-content:center;align-items:center;gap:14px;padding:12px 0;">
+                <button class="page-btn" data-page="${this.filesPage - 1}" ${prevDisabled}
+                    style="padding:5px 14px;border:1px solid #d1d5db;border-radius:6px;background:transparent;font-size:13px;cursor:pointer;${prevDisabled ? 'opacity:0.5;cursor:not-allowed;' : ''}">上一页</button>
+                <span style="font-size:13px;">第 ${this.filesPage} / ${this.filesTotalPages} 页 · 共 ${this.filesTotal} 个文件</span>
+                <button class="page-btn" data-page="${this.filesPage + 1}" ${nextDisabled}
+                    style="padding:5px 14px;border:1px solid #d1d5db;border-radius:6px;background:transparent;font-size:13px;cursor:pointer;${nextDisabled ? 'opacity:0.5;cursor:not-allowed;' : ''}">下一页</button>
+            </div>
+        `;
+    }
+    
+    /**
+     * 跳转到指定页
+     */
+    goToFilesPage(page) {
+        this.filesPage = page;
+        this.loadFileList(true);
+    }
+    
+    /**
+     * HTML 转义（重构修复：原先直接拼 innerHTML，文件名可注入脚本）
+     */
+    escapeHtml(text) {
+        if (text === null || text === undefined) return '';
+        return String(text)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#039;');
     }
 
     /**
@@ -444,13 +530,16 @@ class FileTransferApp {
         const icon = this.getFileIcon(file.originalName);
         const size = this.formatFileSize(file.size);
         const uploadTime = this.formatDate(file.uploadTime);
-        const timeLeft = this.getTimeLeft(file.uploadTime);
+        // 重构修复：剩余时间改用后端返回的口径（后端过期时间因类型而异，前端硬编码 24 小时会误导）
+        const timeLeft = file.remainingTimeFormatted || this.getTimeLeft(file.uploadTime, file.expiryTime);
+        const safeName = this.escapeHtml(file.originalName);
+        const safeTitle = safeName.replace(/"/g, '&quot;');
         
         return `
-            <div class="file-item" data-filename="${file.filename}">
+            <div class="file-item" data-filename="${this.escapeHtml(file.filename)}">
                 <div class="file-icon">${icon}</div>
                 <div class="file-info">
-                    <div class="file-name" title="${file.originalName}">${file.originalName}</div>
+                    <div class="file-name" title="${safeTitle}">${safeName}</div>
                     <div class="file-meta">
                         <span>大小: ${size}</span>
                         <span>上传时间: ${uploadTime}</span>
@@ -458,8 +547,11 @@ class FileTransferApp {
                     </div>
                 </div>
                 <div class="file-actions">
-                    <button class="download-btn" data-filename="${file.filename}" title="下载文件">
+                    <button class="download-btn" data-filename="${this.escapeHtml(file.filename)}" title="下载文件">
                         📥 下载
+                    </button>
+                    <button class="delete-btn" data-filename="${this.escapeHtml(file.filename)}" data-originalname="${safeTitle}" title="删除文件（需要管理令牌）">
+                        🗑 删除
                     </button>
                 </div>
             </div>
@@ -691,11 +783,10 @@ class FileTransferApp {
     }
 
     /**
-     * 获取剩余时间
+     * 获取剩余时间（优先用后端返回的到期时间，避免前端硬编码 24 小时）
      */
-    getTimeLeft(uploadTime) {
-        const uploadDate = new Date(uploadTime);
-        const expireDate = new Date(uploadDate.getTime() + 24 * 60 * 60 * 1000); // 24小时后
+    getTimeLeft(uploadTime, expiryTime) {
+        const expireDate = expiryTime ? new Date(expiryTime) : new Date(new Date(uploadTime).getTime() + 24 * 60 * 60 * 1000);
         const now = new Date();
         const timeLeft = expireDate - now;
         
@@ -710,6 +801,59 @@ class FileTransferApp {
             return `${hours}小时${minutes}分钟`;
         } else {
             return `${minutes}分钟`;
+        }
+    }
+    
+    /**
+     * 携带管理令牌的受保护请求（401 时提示输入令牌并重试一次）
+     */
+    async adminFetch(url, options = {}) {
+        const doFetch = async (token) => {
+            const headers = Object.assign({}, options.headers || {});
+            if (token) {
+                headers['X-Admin-Token'] = token;
+            }
+            return fetch(url, Object.assign({}, options, { headers }));
+        };
+        
+        let response = await doFetch(this.adminToken);
+        
+        if (response.status === 401) {
+            const input = window.prompt('该操作需要管理令牌（详见服务器 data/admin_token.txt 或环境变量 ADMIN_TOKEN）：');
+            if (input && input.trim()) {
+                this.adminToken = input.trim();
+                localStorage.setItem('fta_admin_token', this.adminToken);
+                response = await doFetch(this.adminToken);
+            }
+        }
+        
+        return response;
+    }
+    
+    /**
+     * 删除文件（需管理令牌）
+     */
+    async deleteFile(filename, originalName) {
+        if (!confirm(`确定要删除文件 "${originalName || filename}" 吗？`)) {
+            return;
+        }
+        
+        try {
+            const response = await this.adminFetch(`${this.apiBase}/files/${encodeURIComponent(filename)}`, {
+                method: 'DELETE'
+            });
+            
+            const result = await response.json();
+            
+            if (response.ok && result.success) {
+                this.showToast('🗑', '文件已删除', 'success');
+                this.loadFileList(true);
+            } else {
+                this.showToast('❌', result.message || result.error || '删除失败', 'error');
+            }
+        } catch (error) {
+            console.error('Delete file failed:', error);
+            this.showToast('❌', '删除失败，请稍后重试', 'error');
         }
     }
 
@@ -990,21 +1134,22 @@ class FileTransferApp {
     }
 
     /**
-     * 清空消息历史记录
+     * 清空消息历史记录（需管理令牌）
      */
     async clearMessageHistory() {
         if (confirm('确定要清空所有消息历史吗？此操作不可撤销。')) {
             try {
-                // 发送清空请求到服务器
-                const response = await fetch(`${this.apiBase}/text/history`, {
+                // 发送清空请求到服务器（携带管理令牌）
+                const response = await this.adminFetch(`${this.apiBase}/text/history`, {
                     method: 'DELETE'
                 });
                 
                 if (response.ok) {
                     this.renderMessageHistory([]);
-                    this.showToast('🗑️', '消息历史已清空', 'info');
+                    this.showToast('🗑', '消息历史已清空', 'info');
                 } else {
-                    this.showToast('❌', '清空失败，请稍后重试', 'error');
+                    const result = await response.json().catch(() => ({}));
+                    this.showToast('❌', result.message || '清空失败（需要管理令牌）', 'error');
                 }
             } catch (error) {
                 console.error('Clear message history failed:', error);

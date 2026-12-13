@@ -35,11 +35,16 @@ const storage = multer.diskStorage({
             const randomString = crypto.randomBytes(8).toString('hex');
             const originalName = Buffer.from(file.originalname, 'latin1').toString('utf8');
             const sanitizedName = config.utils.sanitizeFilename(originalName);
-            const ext = path.extname(sanitizedName);
+            const ext = path.extname(sanitizedName).toLowerCase();
             const baseName = path.basename(sanitizedName, ext);
             
-            // 限制文件名长度
-            const maxBaseNameLength = config.security.maxFilenameLength - ext.length - 17; // 17 = timestamp(13) + random(16) + underscore(2)
+            // 重构修复：原先限制按 maxFilenameLength(255) 算，加上前缀后总长可达 270+ 字符，
+            // 叠加 Windows MAX_PATH 限制后长中文文件名会直接 ENOENT 报错并泄露服务器路径。
+            // 现在把唯一文件名总长度控制在 100 字符以内，给路径前缀留足余量。
+            const UNIQUE_NAME_BUDGET = 100;
+            const prefixLength = `${timestamp}_${randomString}_`.length;
+            let maxBaseNameLength = UNIQUE_NAME_BUDGET - prefixLength - ext.length;
+            maxBaseNameLength = Math.max(10, maxBaseNameLength);
             const truncatedBaseName = baseName.length > maxBaseNameLength ? 
                 baseName.substring(0, maxBaseNameLength) : baseName;
             
@@ -52,7 +57,7 @@ const storage = multer.diskStorage({
             cb(null, uniqueFilename);
         } catch (error) {
             logger.error('Error generating filename:', error);
-            cb(error);
+            cb(new Error('文件名处理失败'));
         }
     }
 });
@@ -61,21 +66,26 @@ const storage = multer.diskStorage({
 const fileFilter = (req, file, cb) => {
     try {
         const originalName = Buffer.from(file.originalname, 'latin1').toString('utf8');
-        const ext = path.extname(originalName).toLowerCase();
+        // 重构修复：先去掉末尾的点/空格再取扩展名，防止 "evil.exe." 这类尾巴绕过黑名单
+        const normalizedName = originalName.replace(/[.\s]+$/, '');
+        const ext = path.extname(normalizedName).toLowerCase();
         const mimeType = file.mimetype;
         
-        // 检查文件扩展名
-        if (config.security.blockedExtensions.includes(ext)) {
-            const error = new Error(`File extension '${ext}' is not allowed`);
+        // 检查文件扩展名（黑名单 + 归一化后的双重检查）
+        const blockedExts = config.security.blockedExtensions.map(e => e.toLowerCase());
+        if (blockedExts.includes(ext)) {
+            const error = new Error(`不允许上传该类文件（${ext} 为被禁止的扩展名）`);
             error.code = 'INVALID_FILE_TYPE';
+            error.expose = true;
             return cb(error, false);
         }
         
         // 检查MIME类型
         if (config.security.allowedMimeTypes.length > 0 && 
             !config.security.allowedMimeTypes.includes(mimeType)) {
-            const error = new Error(`File type '${mimeType}' is not allowed`);
+            const error = new Error(`不允许上传该文件类型（${mimeType}）`);
             error.code = 'INVALID_MIME_TYPE';
+            error.expose = true;
             return cb(error, false);
         }
         
@@ -88,7 +98,10 @@ const fileFilter = (req, file, cb) => {
         cb(null, true);
     } catch (error) {
         logger.error('Error in file filter:', error);
-        cb(error, false);
+        const safeError = new Error('文件校验失败');
+        safeError.code = 'FILE_FILTER_ERROR';
+        safeError.expose = true;
+        cb(safeError, false);
     }
 };
 
@@ -209,15 +222,16 @@ router.post('/', rateLimit, trackUploadProgress, (req, res) => {
                         code: err.code
                     });
                 } else {
-                    // 自定义错误（如文件类型不允许）
-                    requestLogger.warn(`Upload rejected: ${err.message}`, {
+                    // 自定义错误（如文件类型不允许）：消息对用户友好，不在响应里带服务器内部信息
+                    const friendlyMessage = err.expose && err.message ? err.message : '上传失败，文件未通过校验';
+                    requestLogger.warn(`Upload rejected: ${err.code || 'UNKNOWN'}`, {
                         error: err.code,
                         clientIP: req.ip
                     });
                     
                     return res.status(400).json({
                         success: false,
-                        error: err.message,
+                        error: friendlyMessage,
                         code: err.code || 'UPLOAD_ERROR'
                     });
                 }

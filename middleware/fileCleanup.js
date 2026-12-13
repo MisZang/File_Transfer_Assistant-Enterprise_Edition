@@ -9,6 +9,7 @@ const fs = require('fs-extra');
 const path = require('path');
 const config = require('../config/config');
 const logger = require('../utils/logger');
+const messageStore = require('../utils/messageStore');
 
 class FileCleanup {
     constructor() {
@@ -55,15 +56,18 @@ class FileCleanup {
             
             if (files.length === 0) {
                 logger.info('No files to cleanup');
-                return result;
-            }
-            
+            } else {
+                
             const currentTime = Date.now();
             const expiredFiles = [];
             
-            // 检查每个文件是否过期
+            // 检查每个文件是否过期（跳过内部数据文件）
             for (const fileName of files) {
                 try {
+                    if (fileName === 'message_history.json' || fileName.startsWith('.')) {
+                        continue; // 内部数据文件，由消息清理逻辑单独处理
+                    }
+                    
                     const filePath = path.join(this.uploadDir, fileName);
                     const stats = await fs.stat(filePath);
                     
@@ -106,7 +110,9 @@ class FileCleanup {
                 }
             }
             
-            // 清理消息历史文件（24小时后自动销毁）
+            }
+            
+            // 清理过期的文字消息（按条清理，不再整文件删除）
             await this.cleanupMessageHistory(result);
             
             const duration = Date.now() - startTime;
@@ -126,34 +132,39 @@ class FileCleanup {
     }
     
     /**
-     * 清理消息历史文件（24小时后自动销毁）
+     * 清理过期的文字消息
+     * 重构修复：原先超过 24 小时后把整个 message_history.json 删掉，
+     * 导致文字消息实际永不过期（不到24小时）或全量丢失（到了24小时）。
+     * 现在按条剔除超过 textRetentionTime（默认8小时）的消息。
      * @param {Object} result - 清理结果对象
      * @returns {Promise<void>}
      */
     async cleanupMessageHistory(result) {
         try {
-            const messageHistoryFile = path.join(this.uploadDir, 'message_history.json');
+            const removalResult = await messageStore.cleanupExpired();
             
-            // 检查消息历史文件是否存在
-            if (!await fs.pathExists(messageHistoryFile)) {
-                return;
+            if (removalResult.removedCount > 0) {
+                result.deletedCount += removalResult.removedCount;
+                result.freedSpace += removalResult.removedSize;
+                logger.info(`Pruned ${removalResult.removedCount} expired text messages (${removalResult.remaining} remaining)`);
             }
             
-            const stats = await fs.stat(messageHistoryFile);
-            const currentTime = Date.now();
-            const fileAge = currentTime - stats.mtime.getTime();
-            const twentyFourHours = 24 * 60 * 60 * 1000; // 24小时
-            
-            // 如果消息历史文件超过24小时，删除它
-            if (fileAge > twentyFourHours) {
-                await fs.unlink(messageHistoryFile);
-                result.deletedCount++;
-                result.freedSpace += stats.size;
-                
-                logger.info(`Deleted expired message history file (age: ${this.formatDuration(fileAge)}, size: ${config.utils.formatFileSize(stats.size)})`);
+            // 兜底：旧版本可能残留 uploads/message_history.json，已被下载接口拒绝，这里顺手清理
+            try {
+                const legacyFile = path.join(this.uploadDir, 'message_history.json');
+                if (await fs.pathExists(legacyFile)) {
+                    // 仅当 messageStore 已迁移完成后才可删（迁移由 messageStore 首次读写时完成）
+                    const migrated = await fs.pathExists(path.join(config.storage.dataDir, 'message_history.json'));
+                    if (migrated) {
+                        await fs.unlink(legacyFile);
+                        logger.info('Removed legacy message_history.json from uploads directory');
+                    }
+                }
+            } catch (error) {
+                logger.warn('Failed to remove legacy message history:', error.message);
             }
         } catch (error) {
-            logger.error('Failed to cleanup message history file:', error);
+            logger.error('Failed to cleanup message history:', error.message);
             result.errors.push(`Failed to cleanup message history: ${error.message}`);
         }
     }
@@ -439,15 +450,13 @@ class FileCleanup {
     
     /**
      * 根据文件类型获取保留时间
+     * 重构修复：所有上传文件统一按配置的保留时间（默认24小时），
+     * 不再对 .txt 特殊处理（原先 .txt 文件被误按文字消息的 8 小时清理）。
      * @param {string} fileName - 文件名
      * @returns {number} 保留时间（毫秒）
      */
     getFileRetentionTime(fileName) {
-        // 文字文件(.txt)保留8小时，其他文件保留24小时
-        if (fileName.toLowerCase().endsWith('.txt')) {
-            return 8 * 60 * 60 * 1000; // 8小时
-        }
-        return this.retentionTime; // 24小时（默认）
+        return this.retentionTime;
     }
 }
 
